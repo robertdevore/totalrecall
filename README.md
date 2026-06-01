@@ -114,6 +114,17 @@ TotalRecall automatically retries transient HTTP failures when talking to Fathom
 - Attempts: up to `3` total attempts per request
 - Tunable via `TOTALRECALL_RETRY_MAX_ATTEMPTS` and `TOTALRECALL_RETRY_BACKOFF_MS`
 
+### Exit Codes
+
+TotalRecall exits with machine-readable status codes:
+
+- `0`: success
+- `1`: CLI usage error (unknown command)
+- `2`: configuration error
+- `3`: network/connectivity error
+- `4`: parse/response-shape error
+- `5`: write/state persistence error
+
 ## Configuration
 
 Configuration is resolved in this order (later overrides earlier):

@@ -139,7 +139,7 @@ func zero_pad_4(value) {
 }
 
 export func epoch_seconds_to_iso8601_utc(epoch_seconds) {
-	total_seconds := epoch_seconds
+	total_seconds := floor(epoch_seconds)
 	if total_seconds < 0 {
 		total_seconds := 0
 	}

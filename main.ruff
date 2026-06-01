@@ -11,6 +11,13 @@ from src.core.sync_state import load_state, save_state, is_imported, record_impo
 from src.providers.fathom import pull_meetings
 from src.destinations.strata import create_note_with_retry_settings, update_note_with_retry_settings, check_strata_health_with_retry_settings
 
+EXIT_OK := 0
+EXIT_USAGE := 1
+EXIT_CONFIG := 2
+EXIT_NETWORK := 3
+EXIT_PARSE := 4
+EXIT_WRITE := 5
+
 # Parse CLI arguments
 # Returns a dict with subcommand and parsed flags
 func parse_cli_args(argv) {
@@ -207,6 +214,25 @@ func parse_positive_int_setting(raw_value, default_value, setting_name) {
 	return {"ok": false, "value": default_value, "error": "Invalid " + setting_name + " value type. Use a positive integer."}
 }
 
+func classify_error_exit_code(error_text, fallback_code) {
+	err := to_string(error_text)
+	if str_contains(err, "Invalid JSON") || str_contains(err, "Unexpected") || str_contains(err, "No meetings array") {
+		return EXIT_PARSE
+	}
+	if str_contains(err, "timeout") || str_contains(err, "timed out") || str_contains(err, "HTTP") || str_contains(err, "connection") || str_contains(err, "Connection") || str_contains(err, "dns") || str_contains(err, "DNS") {
+		return EXIT_NETWORK
+	}
+	if str_contains(err, "save sync state") || str_contains(err, "state lock") {
+		return EXIT_WRITE
+	}
+	return fallback_code
+}
+
+func fail_and_exit(message, exit_code) {
+	println("Error: " + message)
+	exit(exit_code)
+}
+
 # Main entry point
 func main() {
 	argv := args()
@@ -220,9 +246,9 @@ func main() {
 	subcommand := cli_args["subcommand"]
 
 	if subcommand != "fathom pull" && subcommand != "fathom" && str_contains(subcommand, "fathom") == false {
-		println("Error: Unknown command. Use 'totalrecall fathom pull' to import Fathom meetings.")
+		println("Unknown command. Use 'totalrecall fathom pull' to import Fathom meetings.")
 		println("Run 'totalrecall --help' for usage information.")
-		return
+		exit(EXIT_USAGE)
 	}
 
 	# Load configuration
@@ -230,22 +256,19 @@ func main() {
 
 	limit_result := parse_limit(dict_get_or(config, "limit", 25), 25)
 	if is_falseish(dict_get_or(limit_result, "ok", false)) {
-		println("Error: " + dict_get_or(limit_result, "error", "Invalid limit value"))
-		return
+		fail_and_exit(dict_get_or(limit_result, "error", "Invalid limit value"), EXIT_CONFIG)
 	}
 	config["limit"] := dict_get_or(limit_result, "value", 25)
 
 	retry_attempts_result := parse_positive_int_setting(dict_get_or(config, "retry_max_attempts", 3), 3, "TOTALRECALL_RETRY_MAX_ATTEMPTS")
 	if is_falseish(dict_get_or(retry_attempts_result, "ok", false)) {
-		println("Error: " + dict_get_or(retry_attempts_result, "error", "Invalid retry attempts value"))
-		return
+		fail_and_exit(dict_get_or(retry_attempts_result, "error", "Invalid retry attempts value"), EXIT_CONFIG)
 	}
 	config["retry_max_attempts"] := dict_get_or(retry_attempts_result, "value", 3)
 
 	retry_backoff_result := parse_positive_int_setting(dict_get_or(config, "retry_backoff_ms", 100), 100, "TOTALRECALL_RETRY_BACKOFF_MS")
 	if is_falseish(dict_get_or(retry_backoff_result, "ok", false)) {
-		println("Error: " + dict_get_or(retry_backoff_result, "error", "Invalid retry backoff value"))
-		return
+		fail_and_exit(dict_get_or(retry_backoff_result, "error", "Invalid retry backoff value"), EXIT_CONFIG)
 	}
 	config["retry_backoff_ms"] := dict_get_or(retry_backoff_result, "value", 100)
 
@@ -273,8 +296,7 @@ func main() {
 	if limit_val != 0 && limit_val != "0" {
 		limit_result := parse_limit(limit_val, 25)
 		if is_falseish(dict_get_or(limit_result, "ok", false)) {
-			println("Error: " + dict_get_or(limit_result, "error", "Invalid limit value"))
-			return
+			fail_and_exit(dict_get_or(limit_result, "error", "Invalid limit value"), EXIT_CONFIG)
 		}
 		config["limit"] := dict_get_or(limit_result, "value", 25)
 	}
@@ -309,8 +331,7 @@ func main() {
 	# Validate required config
 	validation_error := validate_config(config)
 	if validation_error != "" {
-		println("Error: " + validation_error)
-		return
+		fail_and_exit(validation_error, EXIT_CONFIG)
 	}
 
 	if verbose {
@@ -344,7 +365,7 @@ func main() {
 			err := dict_get_or(health, "error", "Strata not reachable")
 			println("Error: " + err)
 			println("Make sure Strata is running before importing. Start Strata and try again.")
-			return
+			exit(EXIT_NETWORK)
 		}
 
 		if verbose {
@@ -385,8 +406,8 @@ func main() {
 	result := pull_meetings(config["fathom_api_key"], fetch_options)
 
 	if is_falseish(dict_get_or(result, "ok", false)) {
-		println("Error: " + dict_get_or(result, "error", "Unknown error"))
-		return
+		error_msg := dict_get_or(result, "error", "Unknown error")
+		fail_and_exit(error_msg, classify_error_exit_code(error_msg, EXIT_NETWORK))
 	}
 
 	artifacts := dict_get_or(result, "artifacts", [])
@@ -410,6 +431,7 @@ func main() {
 	updated := 0
 	skipped_duplicates := 0
 	failed := 0
+	failure_exit_code := EXIT_WRITE
 	would_import := []
 	would_update := []
 	would_skip_duplicates := []
@@ -521,6 +543,7 @@ func main() {
 		} else {
 			failed := failed + 1
 			err := dict_get_or(note_result, "error", "Unknown error")
+			failure_exit_code := classify_error_exit_code(err, EXIT_WRITE)
 			println("  FAILED: " + title + " — " + err)
 		}
 
@@ -533,7 +556,7 @@ func main() {
 		if is_falseish(saved) {
 			println("Error: Failed to save sync state to " + config["state_path"])
 			println("Aborting to prevent duplicate imports on the next run.")
-			return
+			exit(EXIT_WRITE)
 		}
 	}
 
@@ -601,7 +624,13 @@ func main() {
 				ni := ni + 1
 			}
 		}
+
+		if failed > 0 {
+			exit(failure_exit_code)
+		}
 	}
+
+	exit(EXIT_OK)
 }
 
 main()

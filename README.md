@@ -163,7 +163,7 @@ Each Fathom meeting becomes one Strata note:
 source: fathom
 source_id: rec_abc123
 artifact_type: meeting_transcript
-imported_at: imported
+imported_at: 2026-06-01T14:32:10Z
 source_url: https://app.fathom.video/meeting/rec_abc123
 fathom_url: https://app.fathom.video/meeting/rec_abc123
 totalrecall_version: 0.1.0
@@ -271,7 +271,6 @@ echo $FATHOM_API_KEY
 
 ## Known Limitations (v1)
 
-- No real ISO timestamp in sync state (Ruff has no built-in date formatter)
 - Transcript fetch uses recording ID (may not match for all Fathom API versions)
 - Strata must be running for imports to work
 

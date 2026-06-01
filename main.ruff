@@ -4,7 +4,7 @@
 #
 # See README.md for full documentation.
 
-from src.core.common import is_trueish, is_falseish, dict_get_or, str_contains, str_starts_with
+from src.core.common import is_trueish, is_falseish, dict_get_or, str_contains, str_starts_with, current_iso8601_utc
 from src.core.config import load_config, validate_config, mask_api_key
 from src.core.artifact import import_key, format_artifact_note_body
 from src.core.sync_state import load_state, save_state, is_imported, record_import
@@ -477,6 +477,11 @@ func main() {
 			}
 		}
 
+		imported_at := current_iso8601_utc()
+		artifact_metadata := dict_get_or(artifact, "metadata", {})
+		artifact_metadata["imported_at"] := imported_at
+		artifact["metadata"] := artifact_metadata
+
 		content := format_artifact_note_body(artifact)
 		tags := artifact["tags"]
 		note_result := {}
@@ -512,7 +517,7 @@ func main() {
 			imported_notes := push(imported_notes, {"title": title, "note_id": note_id})
 
 			# Record in sync state (even for force re-imports)
-			state := record_import(state, key, "fathom", source_id, title, "strata", note_id)
+			state := record_import(state, key, "fathom", source_id, title, "strata", note_id, imported_at)
 		} else {
 			failed := failed + 1
 			err := dict_get_or(note_result, "error", "Unknown error")

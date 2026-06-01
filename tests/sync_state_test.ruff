@@ -1,6 +1,6 @@
 # TotalRecall Tests — Sync State Module
 
-from src.core.common import is_trueish, is_falseish, dict_get_or
+from src.core.common import is_trueish, is_falseish, dict_get_or, str_contains
 from src.core.sync_state import load_state, save_state, save_state_with_lock_options, is_imported, record_import, get_import_count
 
 TEST_STATE_PATH := "/tmp/totalrecall_test_state.json"
@@ -63,10 +63,25 @@ test "record_import adds new entry" {
 		"imports": {}
 	}
 
-	state := record_import(state, "fathom:rec_new", "fathom", "rec_new", "New Meeting", "strata", "note-456")
+	state := record_import(state, "fathom:rec_new", "fathom", "rec_new", "New Meeting", "strata", "note-456", "2026-06-01T00:00:00Z")
 
 	assert_true(is_imported(state, "fathom:rec_new"))
 	assert_equal(get_import_count(state), 1)
+}
+
+test "record_import auto-generates ISO imported_at when override is empty" {
+	state := {
+		"version": 1,
+		"imports": {}
+	}
+
+	state := record_import(state, "fathom:rec_auto", "fathom", "rec_auto", "Auto Timestamp", "strata", "note-789", "")
+	entry := state["imports"]["fathom:rec_auto"]
+	imported_at := dict_get_or(entry, "imported_at", "")
+
+	assert_true(str_contains(imported_at, "T"))
+	assert_true(str_contains(imported_at, "Z"))
+	assert_equal(len(imported_at), 20)
 }
 
 test "get_import_count returns correct count" {

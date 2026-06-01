@@ -18,7 +18,7 @@
 #   }
 # }
 
-from src.core.common import is_trueish, is_falseish, dict_get_or
+from src.core.common import is_trueish, is_falseish, dict_get_or, current_iso8601_utc
 
 STATE_LOCK_WAIT_MS := 3000
 STATE_LOCK_POLL_MS := 50
@@ -230,12 +230,17 @@ export func is_imported(state, import_key) {
 	return has_key(imports, import_key) == 1
 }
 
-export func record_import(state, import_key, source, source_id, title, destination, note_id) {
+export func record_import(state, import_key, source, source_id, title, destination, note_id, imported_at_override) {
+	imported_at_value := imported_at_override
+	if imported_at_value == "" {
+		imported_at_value := current_iso8601_utc()
+	}
+
 	entry := {
 		"source": source,
 		"source_id": source_id,
 		"title": title,
-		"imported_at": "imported",
+		"imported_at": imported_at_value,
 		"destination": destination,
 		"note_id": note_id
 	}

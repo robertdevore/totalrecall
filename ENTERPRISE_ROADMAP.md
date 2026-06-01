@@ -36,7 +36,8 @@ Legend:
 	- Delivered `--force` update-in-place using existing `note_id` sync-state mappings, with retrying `PUT /notes/{id}` writes and an end-to-end harness (`tests/force_upsert_harness.py`).
 - [x] [P0] Add atomic state writes with lock protection for concurrent runs.
 	- Delivered lock-file guarded state saves (`.lock`), atomic temp-file rename writes, and merge-on-save conflict protection verified by `tests/state_concurrency_harness.py`.
-- [ ] [P0] Replace placeholder `imported_at` with a real ISO 8601 UTC timestamp.
+- [x] [P0] Replace placeholder `imported_at` with a real ISO 8601 UTC timestamp.
+	- Delivered runtime UTC formatter from epoch seconds plus sync-state and note metadata population with deterministic timestamp tests.
 - [ ] [P0] Add schema versioning + migrations for sync state format changes.
 - [ ] [P0] Add strict non-zero exit codes for all failure classes (config/network/parse/write).
 - [ ] [P0] Add resumable run behavior for partial failures (resume where prior run stopped).

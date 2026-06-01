@@ -1,6 +1,6 @@
 # TotalRecall Tests — Retry Helpers
 
-from src.core.common import is_retryable_http_status, is_retryable_http_error, retry_backoff_ms
+from src.core.common import is_retryable_http_status, is_retryable_http_error, retry_backoff_ms, epoch_seconds_to_iso8601_utc
 
 test "is_retryable_http_status marks transient statuses" {
 	assert_true(is_retryable_http_status(408))
@@ -24,6 +24,12 @@ test "retry_backoff_ms grows exponentially and caps" {
 	assert_equal(retry_backoff_ms(100, 3), 400)
 	assert_equal(retry_backoff_ms(500, 5), 2000)
 	assert_equal(retry_backoff_ms(0, 1), 1)
+}
+
+test "epoch_seconds_to_iso8601_utc formats expected UTC timestamps" {
+	assert_equal(epoch_seconds_to_iso8601_utc(0), "1970-01-01T00:00:00Z")
+	assert_equal(epoch_seconds_to_iso8601_utc(1704067200), "2024-01-01T00:00:00Z")
+	assert_equal(epoch_seconds_to_iso8601_utc(1711929600), "2024-04-01T00:00:00Z")
 }
 
 print("All retry helper tests passed!")

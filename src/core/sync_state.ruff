@@ -20,11 +20,147 @@
 
 from src.core.common import is_trueish, is_falseish, dict_get_or
 
+STATE_LOCK_WAIT_MS := 3000
+STATE_LOCK_POLL_MS := 50
+STATE_LOCK_TTL_MS := 30000
+
 func empty_state() {
 	return {
 		"version": 1,
 		"imports": {}
 	}
+}
+
+func build_lock_path(state_path) {
+	return state_path + ".lock"
+}
+
+func build_lock_payload(token, now_ms, ttl_ms) {
+	return to_json({
+		"token": token,
+		"created_at_ms": now_ms,
+		"expires_at_ms": now_ms + ttl_ms
+	})
+}
+
+func parse_lock_payload(raw_payload) {
+	default_payload := {"token": "", "created_at_ms": 0, "expires_at_ms": 0}
+	if raw_payload == "" {
+		return default_payload
+	}
+
+	try {
+		parsed := parse_json(raw_payload)
+		if type(parsed) == "dict" {
+			return {
+				"token": trim(to_string(dict_get_or(parsed, "token", ""))),
+				"created_at_ms": dict_get_or(parsed, "created_at_ms", 0),
+				"expires_at_ms": dict_get_or(parsed, "expires_at_ms", 0)
+			}
+		}
+	} except err {
+		return default_payload
+	}
+
+	return default_payload
+}
+
+func acquire_state_lock(lock_path, wait_ms, poll_ms, ttl_ms) {
+	start_ms := time()
+	deadline_ms := start_ms + wait_ms
+	token := to_string(start_ms) + "_" + to_string(len(lock_path))
+
+	while time() <= deadline_ms {
+		now_ms := time()
+		payload := build_lock_payload(token, now_ms, ttl_ms)
+
+		try {
+			write_file(lock_path, payload, false)
+			return {"ok": true, "token": token, "error": ""}
+		} except err {
+			# If the lock is stale, delete and retry.
+			try {
+				existing_payload := parse_lock_payload(read_file(lock_path))
+				expires_at := dict_get_or(existing_payload, "expires_at_ms", 0)
+				if expires_at > 0 && time() > expires_at {
+					try { delete_file(lock_path) } except delete_err {}
+					continue
+				}
+			} except read_err {
+				# Lock disappeared between writes/reads; retry immediately.
+				continue
+			}
+		}
+
+		sleep(poll_ms)
+	}
+
+	return {"ok": false, "token": token, "error": "Timed out waiting for state lock"}
+}
+
+func release_state_lock(lock_path, token) {
+	if is_falseish(path_exists(lock_path)) {
+		return true
+	}
+
+	try {
+		payload := parse_lock_payload(read_file(lock_path))
+		current_token := dict_get_or(payload, "token", "")
+		if current_token == token {
+			try { delete_file(lock_path) } except err {}
+		}
+	} except err {
+		# Best-effort lock cleanup.
+	}
+
+	return true
+}
+
+func merge_import_maps(base_imports, incoming_imports) {
+	merged_imports := {}
+
+	if type(base_imports) == "dict" {
+		base_keys := keys(base_imports)
+		i := 0
+		while i < len(base_keys) {
+			key := base_keys[i]
+			merged_imports[key] := base_imports[key]
+			i := i + 1
+		}
+	}
+
+	if type(incoming_imports) == "dict" {
+		incoming_keys := keys(incoming_imports)
+		i := 0
+		while i < len(incoming_keys) {
+			key := incoming_keys[i]
+			merged_imports[key] := incoming_imports[key]
+			i := i + 1
+		}
+	}
+
+	return merged_imports
+}
+
+func merge_state_for_save(existing_state, incoming_state) {
+	state_out := empty_state()
+
+	if type(existing_state) == "dict" {
+		existing_version := dict_get_or(existing_state, "version", 1)
+		state_out["version"] := existing_version
+		state_out["imports"] := dict_get_or(existing_state, "imports", {})
+	}
+
+	if type(incoming_state) == "dict" {
+		incoming_version := dict_get_or(incoming_state, "version", dict_get_or(state_out, "version", 1))
+		state_out["version"] := incoming_version
+		state_out["imports"] := merge_import_maps(
+			dict_get_or(state_out, "imports", {}),
+			dict_get_or(incoming_state, "imports", {})
+		)
+	}
+
+	return state_out
 }
 
 export func load_state(state_path) {
@@ -34,15 +170,15 @@ export func load_state(state_path) {
 
 	try {
 		raw := read_file(state_path)
-		state := parse_json(raw)
-		if type(state) == "dict" {
-			if has_key(state, "imports") == 0 {
-				state["imports"] := {}
+		loaded_state := parse_json(raw)
+		if type(loaded_state) == "dict" {
+			if has_key(loaded_state, "imports") == 0 {
+				loaded_state["imports"] := {}
 			}
-			if has_key(state, "version") == 0 {
-				state["version"] := 1
+			if has_key(loaded_state, "version") == 0 {
+				loaded_state["version"] := 1
 			}
-			return state
+			return loaded_state
 		}
 	} except err {
 		# Corrupt state file — start fresh
@@ -51,14 +187,42 @@ export func load_state(state_path) {
 	return empty_state()
 }
 
-export func save_state(state_path, state) {
-	try {
-		json_str := to_json(state)
-		write_file(state_path, json_str, true)
-		return true
-	} except err {
+export func save_state_with_lock_options(state_path, next_state, lock_options) {
+	wait_ms := dict_get_or(lock_options, "wait_ms", STATE_LOCK_WAIT_MS)
+	poll_ms := dict_get_or(lock_options, "poll_ms", STATE_LOCK_POLL_MS)
+	ttl_ms := dict_get_or(lock_options, "ttl_ms", STATE_LOCK_TTL_MS)
+
+	lock_path := build_lock_path(state_path)
+	lock_result := acquire_state_lock(lock_path, wait_ms, poll_ms, ttl_ms)
+	if is_falseish(dict_get_or(lock_result, "ok", false)) {
 		return false
 	}
+
+	token := dict_get_or(lock_result, "token", "")
+	tmp_path := state_path + ".tmp." + token
+
+	try {
+		existing_on_disk := empty_state()
+		if is_trueish(path_exists(state_path)) {
+			existing_on_disk := load_state(state_path)
+		}
+
+		merged_state := merge_state_for_save(existing_on_disk, next_state)
+		json_str := to_json(merged_state)
+		write_file(tmp_path, json_str, true)
+		rename_file(tmp_path, state_path)
+	} except err {
+		try { delete_file(tmp_path) } except delete_err {}
+		release_state_lock(lock_path, token)
+		return false
+	}
+
+	release_state_lock(lock_path, token)
+	return true
+}
+
+export func save_state(state_path, state) {
+	return save_state_with_lock_options(state_path, state, {})
 }
 
 export func is_imported(state, import_key) {

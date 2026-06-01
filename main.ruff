@@ -9,7 +9,7 @@ from src.core.config import load_config, validate_config, mask_api_key
 from src.core.artifact import import_key, format_artifact_note_body
 from src.core.sync_state import load_state, save_state, is_imported, record_import
 from src.providers.fathom import pull_meetings
-from src.destinations.strata import create_note_with_retry_settings, check_strata_health_with_retry_settings
+from src.destinations.strata import create_note_with_retry_settings, update_note_with_retry_settings, check_strata_health_with_retry_settings
 
 # Parse CLI arguments
 # Returns a dict with subcommand and parsed flags
@@ -407,9 +407,11 @@ func main() {
 
 	# Step 2: Process each artifact — check duplicates, create notes
 	imported := 0
+	updated := 0
 	skipped_duplicates := 0
 	failed := 0
 	would_import := []
+	would_update := []
 	would_skip_duplicates := []
 	would_skip_no_transcript := []
 	imported_notes := []
@@ -420,6 +422,13 @@ func main() {
 		key := import_key(artifact)
 		title := artifact["title"]
 		source_id := artifact["source_id"]
+		already_imported := is_trueish(is_imported(state, key))
+		existing_note_id := ""
+		if already_imported {
+			imports_map := dict_get_or(state, "imports", {})
+			existing_entry := dict_get_or(imports_map, key, {})
+			existing_note_id := trim(to_string(dict_get_or(existing_entry, "note_id", "")))
+		}
 
 		# Check for missing transcript
 		if trim(artifact["body"]) == "" {
@@ -436,7 +445,7 @@ func main() {
 		}
 
 		# Check duplicate
-		if is_trueish(is_imported(state, key)) && is_falseish(force) {
+		if already_imported && is_falseish(force) {
 			if dry_run {
 				would_skip_duplicates := push(would_skip_duplicates, title)
 			} else {
@@ -450,31 +459,56 @@ func main() {
 		}
 
 		if dry_run {
-			would_import := push(would_import, title)
+			if already_imported && force && existing_note_id != "" {
+				would_update := push(would_update, title)
+			} else {
+				would_import := push(would_import, title)
+			}
 			ai := ai + 1
 			continue
 		}
 
-		# Create note in Strata
+		# Create or update note in Strata
 		if verbose {
-			println("Creating note: " + title)
+			if already_imported && force && existing_note_id != "" {
+				println("Updating note: " + title + " (" + existing_note_id + ")")
+			} else {
+				println("Creating note: " + title)
+			}
 		}
 
 		content := format_artifact_note_body(artifact)
 		tags := artifact["tags"]
+		note_result := {}
 
-		note_result := create_note_with_retry_settings(
-			config["strata_api_base_url"],
-			config["strata_api_token"],
-			content,
-			tags,
-			config["retry_max_attempts"],
-			config["retry_backoff_ms"]
-		)
+		if already_imported && force && existing_note_id != "" {
+			note_result := update_note_with_retry_settings(
+				config["strata_api_base_url"],
+				config["strata_api_token"],
+				existing_note_id,
+				content,
+				tags,
+				config["retry_max_attempts"],
+				config["retry_backoff_ms"]
+			)
+		} else {
+			note_result := create_note_with_retry_settings(
+				config["strata_api_base_url"],
+				config["strata_api_token"],
+				content,
+				tags,
+				config["retry_max_attempts"],
+				config["retry_backoff_ms"]
+			)
+		}
 
 		if is_trueish(dict_get_or(note_result, "ok", false)) {
 			note_id := dict_get_or(note_result, "note_id", "unknown")
-			imported := imported + 1
+			if already_imported && force && existing_note_id != "" {
+				updated := updated + 1
+			} else {
+				imported := imported + 1
+			}
 			imported_notes := push(imported_notes, {"title": title, "note_id": note_id})
 
 			# Record in sync state (even for force re-imports)
@@ -514,6 +548,16 @@ func main() {
 			println("")
 		}
 
+		if len(would_update) > 0 {
+			println("Would update in place:")
+			wi := 0
+			while wi < len(would_update) {
+				println("  - " + would_update[wi])
+				wi := wi + 1
+			}
+			println("")
+		}
+
 		if len(would_skip_duplicates) > 0 {
 			println("Would skip duplicates:")
 			wi := 0
@@ -537,6 +581,7 @@ func main() {
 		println("TotalRecall Fathom sync complete.")
 		println("")
 		println("Imported: " + to_string(imported))
+		println("Updated in place: " + to_string(updated))
 		println("Skipped duplicates: " + to_string(skipped_duplicates))
 		println("Missing transcripts: " + to_string(missing_transcripts))
 		println("Failed: " + to_string(failed))

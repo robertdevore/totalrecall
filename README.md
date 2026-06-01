@@ -182,7 +182,7 @@ I think we should prioritize the API work...
 
 TotalRecall tracks imports in a local sync state file (`~/.totalrecall-state.json`). Each import is keyed by `source:source_id` (e.g., `fathom:rec_abc123`). Running the same command twice will skip already-imported meetings.
 
-Use `--force` to re-import a meeting (creates a new note; does not update the existing one in v1).
+Use `--force` to re-sync a meeting. If an existing Strata `note_id` is tracked in sync state, TotalRecall updates that note in place; otherwise it creates a new note and records it.
 
 ## Architecture
 
@@ -271,7 +271,6 @@ echo $FATHOM_API_KEY
 ## Known Limitations (v1)
 
 - No real ISO timestamp in sync state (Ruff has no built-in date formatter)
-- `--force` creates a new note rather than updating the existing one
 - Transcript fetch uses recording ID (may not match for all Fathom API versions)
 - Strata must be running for imports to work
 

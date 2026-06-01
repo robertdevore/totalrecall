@@ -31,8 +31,9 @@ Legend:
 
 - [x] [P0] Implement pagination/cursor support for Fathom meeting retrieval.
 	- Delivered cursor-based page walking with loop guards and a deterministic integration harness (`tests/fathom_pagination_harness.py`).
-- [ ] [P0] Add robust upsert mode for destination writes:
+- [x] [P0] Add robust upsert mode for destination writes:
 	- `--force` should support update-in-place by source key, not only create-new.
+	- Delivered `--force` update-in-place using existing `note_id` sync-state mappings, with retrying `PUT /notes/{id}` writes and an end-to-end harness (`tests/force_upsert_harness.py`).
 - [ ] [P0] Add atomic state writes with lock protection for concurrent runs.
 - [ ] [P0] Replace placeholder `imported_at` with a real ISO 8601 UTC timestamp.
 - [ ] [P0] Add schema versioning + migrations for sync state format changes.

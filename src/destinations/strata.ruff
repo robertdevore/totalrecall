@@ -5,7 +5,7 @@
 # Note format: Pure Markdown (no frontmatter), title from first # Heading
 # Tags: JSON array in request body
 
-from src.core.common import is_trueish, dict_get_or, is_retryable_http_status, is_retryable_http_error, retry_backoff_ms
+from src.core.common import is_trueish, is_falseish, dict_get_or, is_retryable_http_status, is_retryable_http_error, retry_backoff_ms
 
 STRATA_RETRY_MAX_ATTEMPTS := 3
 STRATA_RETRY_BASE_DELAY_MS := 100
@@ -32,6 +32,30 @@ func parse_positive_int_or_default(raw_value, default_value) {
 	}
 
 	return default_value
+}
+
+func is_safe_note_id(note_id) {
+	if note_id == "" {
+		return false
+	}
+
+	i := 0
+	while i < len(note_id) {
+		char := substring(note_id, i, i + 1)
+		is_alpha_lower := char >= "a" && char <= "z"
+		is_alpha_upper := char >= "A" && char <= "Z"
+		is_digit := char >= "0" && char <= "9"
+		is_dash := char == "-"
+		is_underscore := char == "_"
+
+		if is_falseish(is_alpha_lower || is_alpha_upper || is_digit || is_dash || is_underscore) {
+			return false
+		}
+
+		i := i + 1
+	}
+
+	return true
 }
 
 export func create_note_with_retry_settings(strata_api_base_url, strata_api_token, content, tags, retry_max_attempts, retry_backoff_ms_value) {
@@ -103,6 +127,94 @@ export func create_note_with_retry_settings(strata_api_base_url, strata_api_toke
 
 				if note_id == "" {
 					return {"ok": true, "note_id": "unknown", "error": ""}
+				}
+
+				return {"ok": true, "note_id": note_id, "error": ""}
+			}
+			case Err(err_val): {
+				err_text := to_string(err_val)
+				if is_trueish(is_retryable_http_error(err_text)) && attempt_number < max_attempts {
+					sleep(retry_backoff_ms(base_delay_ms, attempt_number))
+					attempt_number := attempt_number + 1
+					continue
+				}
+
+				return {"ok": false, "note_id": "", "error": err_text}
+			}
+		}
+
+		attempt_number := attempt_number + 1
+	}
+
+	return {"ok": false, "note_id": "", "error": "Unexpected response from Strata API"}
+}
+
+export func update_note_with_retry_settings(strata_api_base_url, strata_api_token, note_id, content, tags, retry_max_attempts, retry_backoff_ms_value) {
+	if is_falseish(is_safe_note_id(note_id)) {
+		return {"ok": false, "note_id": "", "error": "Invalid existing note ID for update-in-place"}
+	}
+
+	url := strata_api_base_url + "/notes/" + note_id
+
+	body_dict := {
+		"content": content,
+		"tags": tags
+	}
+	json_body := to_json(body_dict)
+
+	headers := {
+		"Content-Type": "application/json"
+	}
+	if strata_api_token != "" {
+		headers["X-Strata-Token"] := strata_api_token
+	}
+
+	request_opts := {
+		"method": "PUT",
+		"_headers": headers,
+		"_body": json_body,
+		"timeout": 10.0
+	}
+
+	max_attempts := parse_positive_int_or_default(retry_max_attempts, STRATA_RETRY_MAX_ATTEMPTS)
+	base_delay_ms := parse_positive_int_or_default(retry_backoff_ms_value, STRATA_RETRY_BASE_DELAY_MS)
+
+	attempt_number := 1
+	while attempt_number <= max_attempts {
+		result := http_request(url, request_opts)
+
+		match result {
+			case Ok(resp): {
+				status := dict_get_or(resp, "_status", dict_get_or(resp, "status", 0))
+				body_text := to_string(dict_get_or(resp, "_body", dict_get_or(resp, "body", "")))
+
+				if status < 200 || status >= 300 {
+					preview := substring(body_text, 0, 300)
+					if is_trueish(is_retryable_http_status(status)) && attempt_number < max_attempts {
+						sleep(retry_backoff_ms(base_delay_ms, attempt_number))
+						attempt_number := attempt_number + 1
+						continue
+					}
+
+					return {"ok": false, "note_id": "", "error": "Strata API returned HTTP " + to_string(status) + " while updating note: " + preview}
+				}
+
+				if body_text == "" {
+					return {"ok": true, "note_id": note_id, "error": ""}
+				}
+
+				response_data := {}
+				try {
+					response_data := parse_json(body_text)
+				} except parse_err {
+					preview := substring(body_text, 0, 300)
+					return {"ok": false, "note_id": "", "error": "Invalid JSON response from Strata API: " + preview}
+				}
+
+				if type(response_data) == "dict" {
+					note := dict_get_or(response_data, "note", {})
+					updated_note_id := dict_get_or(note, "id", note_id)
+					return {"ok": true, "note_id": updated_note_id, "error": ""}
 				}
 
 				return {"ok": true, "note_id": note_id, "error": ""}

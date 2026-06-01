@@ -1,0 +1,21 @@
+# TotalRecall Tests — Strata Destination
+
+from src.destinations.strata import update_note_with_retry_settings
+from src.core.common import str_contains
+
+test "update_note_with_retry_settings rejects unsafe note ids" {
+	result := update_note_with_retry_settings(
+		"http://127.0.0.1:3939",
+		"",
+		"bad/note-id",
+		"# test",
+		["udc"],
+		1,
+		1
+	)
+
+	assert_false(result["ok"])
+	assert_true(str_contains(result["error"], "Invalid existing note ID"))
+}
+
+print("All strata destination tests passed!")

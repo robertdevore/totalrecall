@@ -272,9 +272,7 @@ echo $FATHOM_API_KEY
 
 - No real ISO timestamp in sync state (Ruff has no built-in date formatter)
 - `--force` creates a new note rather than updating the existing one
-- No pagination support for large meeting histories
 - Transcript fetch uses recording ID (may not match for all Fathom API versions)
-- No built-in retry for rate-limited requests
 - Strata must be running for imports to work
 
 ## License

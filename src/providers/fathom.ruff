@@ -13,6 +13,7 @@ from src.core.artifact import new_artifact
 FATHOM_API_BASE := "https://api.fathom.ai/external/v1"
 FATHOM_RETRY_MAX_ATTEMPTS := 3
 FATHOM_RETRY_BASE_DELAY_MS := 100
+FATHOM_MAX_PAGE_FETCHES := 100
 
 func url_encode_component(raw_value) {
 	value := to_string(raw_value)
@@ -130,24 +131,138 @@ func fathom_api_request(api_base_url, api_key, method, path, query_params, body,
 	return {"ok": false, "data": null, "error": "Unexpected response from Fathom API"}
 }
 
+func parse_positive_int_or_default(raw_value, default_value) {
+	if type(raw_value) == "int" {
+		if raw_value > 0 {
+			return raw_value
+		}
+		return default_value
+	}
+
+	if type(raw_value) == "string" {
+		trimmed := trim(raw_value)
+		if trimmed == "" {
+			return default_value
+		}
+		try {
+			parsed := parse_int(trimmed)
+			if parsed > 0 {
+				return parsed
+			}
+		} except err {
+			return default_value
+		}
+	}
+
+	return default_value
+}
+
+export func extract_meetings_page_data(data) {
+	if type(data) != "dict" {
+		return {"ok": false, "error": "Unexpected meetings response format", "meetings": [], "next_cursor": ""}
+	}
+
+	meetings := dict_get_or(data, "meetings", [])
+	# Fathom may also return under "data" key
+	if type(meetings) != "array" || len(meetings) == 0 {
+		meetings := dict_get_or(data, "data", [])
+	}
+
+	if type(meetings) != "array" {
+		return {"ok": false, "error": "No meetings array found in Fathom response", "meetings": [], "next_cursor": ""}
+	}
+
+	next_cursor := trim(to_string(dict_get_or(data, "next_cursor", "")))
+	if next_cursor == "" {
+		next_cursor := trim(to_string(dict_get_or(data, "nextCursor", "")))
+	}
+
+	pagination := dict_get_or(data, "pagination", null)
+	if next_cursor == "" && type(pagination) == "dict" {
+		next_cursor := trim(to_string(dict_get_or(pagination, "next_cursor", "")))
+		if next_cursor == "" {
+			next_cursor := trim(to_string(dict_get_or(pagination, "nextCursor", "")))
+		}
+		if next_cursor == "" {
+			next_cursor := trim(to_string(dict_get_or(pagination, "cursor", "")))
+		}
+	}
+
+	return {"ok": true, "error": "", "meetings": meetings, "next_cursor": next_cursor}
+}
+
 # Fetch meetings list from Fathom.
 # Options: limit, since (date string), include_transcript (bool)
 export func fetch_meetings(api_key, api_base_url, options) {
-	limit := dict_get_or(options, "limit", 25)
+	limit := parse_positive_int_or_default(dict_get_or(options, "limit", 25), 25)
 	since := dict_get_or(options, "since", "")
 	max_attempts := dict_get_or(options, "retry_max_attempts", FATHOM_RETRY_MAX_ATTEMPTS)
 	base_delay_ms := dict_get_or(options, "retry_backoff_ms", FATHOM_RETRY_BASE_DELAY_MS)
+	max_pages := parse_positive_int_or_default(dict_get_or(options, "fathom_max_page_fetches", FATHOM_MAX_PAGE_FETCHES), FATHOM_MAX_PAGE_FETCHES)
 
-	query_params := {
-		"limit": limit
+	all_meetings := []
+	cursor := ""
+	seen_cursors := {}
+	page_num := 0
+
+	while len(all_meetings) < limit && page_num < max_pages {
+		remaining := limit - len(all_meetings)
+		if remaining < 1 {
+			break
+		}
+
+		query_params := {
+			"limit": remaining
+		}
+		if since != "" {
+			query_params["created_after"] := since
+		}
+		if cursor != "" {
+			query_params["cursor"] := cursor
+		}
+
+		result := fathom_api_request(api_base_url, api_key, "GET", "/meetings", query_params, "", max_attempts, base_delay_ms)
+		if is_falseish(dict_get_or(result, "ok", false)) {
+			return result
+		}
+
+		page_data := dict_get_or(result, "data", {})
+		parsed_page := extract_meetings_page_data(page_data)
+		if is_falseish(dict_get_or(parsed_page, "ok", false)) {
+			return {
+				"ok": false,
+				"data": null,
+				"error": dict_get_or(parsed_page, "error", "Unexpected meetings response format")
+			}
+		}
+
+		page_meetings := dict_get_or(parsed_page, "meetings", [])
+		mi := 0
+		while mi < len(page_meetings) && len(all_meetings) < limit {
+			all_meetings := push(all_meetings, page_meetings[mi])
+			mi := mi + 1
+		}
+
+		next_cursor := dict_get_or(parsed_page, "next_cursor", "")
+		if len(page_meetings) == 0 || next_cursor == "" {
+			break
+		}
+		if has_key(seen_cursors, next_cursor) == 1 {
+			break
+		}
+
+		seen_cursors[next_cursor] := true
+		cursor := next_cursor
+		page_num := page_num + 1
 	}
 
-	if since != "" {
-		query_params["created_after"] := since
+	return {
+		"ok": true,
+		"error": "",
+		"data": {
+			"meetings": all_meetings
+		}
 	}
-
-	result := fathom_api_request(api_base_url, api_key, "GET", "/meetings", query_params, "", max_attempts, base_delay_ms)
-	return result
 }
 
 # Fetch a single meeting's transcript by recording ID.
@@ -313,24 +428,7 @@ export func pull_meetings(api_key, options) {
 	}
 
 	data := dict_get_or(meetings_result, "data", {})
-	if type(data) != "dict" {
-		return {
-			"ok": false,
-			"error": "Unexpected meetings response format",
-			"artifacts": [],
-			"imported": 0,
-			"skipped_duplicates": 0,
-			"missing_transcripts": 0,
-			"failed": 0
-		}
-	}
-
 	meetings := dict_get_or(data, "meetings", [])
-	# Fathom may also return under "data" key
-	if type(meetings) != "array" || len(meetings) == 0 {
-		meetings := dict_get_or(data, "data", [])
-	}
-
 	if type(meetings) != "array" {
 		return {
 			"ok": false,

@@ -29,7 +29,8 @@ Legend:
 
 ## P0: Correctness, Idempotency, and Safety
 
-- [ ] [P0] Implement pagination/cursor support for Fathom meeting retrieval.
+- [x] [P0] Implement pagination/cursor support for Fathom meeting retrieval.
+	- Delivered cursor-based page walking with loop guards and a deterministic integration harness (`tests/fathom_pagination_harness.py`).
 - [ ] [P0] Add robust upsert mode for destination writes:
 	- `--force` should support update-in-place by source key, not only create-new.
 - [ ] [P0] Add atomic state writes with lock protection for concurrent runs.

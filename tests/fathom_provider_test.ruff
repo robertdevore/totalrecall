@@ -1,0 +1,47 @@
+# TotalRecall Tests — Fathom Provider Pagination Helpers
+
+from src.providers.fathom import extract_meetings_page_data
+from src.core.common import str_contains
+
+test "extract_meetings_page_data reads meetings and next_cursor" {
+	data := {
+		"meetings": [
+			{"id": "rec_1"},
+			{"id": "rec_2"}
+		],
+		"next_cursor": "cursor_2"
+	}
+
+	result := extract_meetings_page_data(data)
+	assert_true(result["ok"])
+	assert_equal(len(result["meetings"]), 2)
+	assert_equal(result["next_cursor"], "cursor_2")
+}
+
+test "extract_meetings_page_data supports alternate data + pagination shape" {
+	data := {
+		"data": [
+			{"id": "rec_1"}
+		],
+		"pagination": {
+			"nextCursor": "cursor_3"
+		}
+	}
+
+	result := extract_meetings_page_data(data)
+	assert_true(result["ok"])
+	assert_equal(len(result["meetings"]), 1)
+	assert_equal(result["next_cursor"], "cursor_3")
+}
+
+test "extract_meetings_page_data returns error without meetings array" {
+	data := {
+		"unexpected": true
+	}
+
+	result := extract_meetings_page_data(data)
+	assert_false(result["ok"])
+	assert_true(str_contains(result["error"], "No meetings array"))
+}
+
+print("All fathom provider helper tests passed!")

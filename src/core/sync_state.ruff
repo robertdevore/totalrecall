@@ -18,16 +18,103 @@
 #   }
 # }
 
-from src.core.common import is_trueish, is_falseish, dict_get_or, current_iso8601_utc
+from src.core.common import is_trueish, is_falseish, dict_get_or, str_contains, str_starts_with, current_iso8601_utc
 
+SYNC_STATE_VERSION := 2
 STATE_LOCK_WAIT_MS := 3000
 STATE_LOCK_POLL_MS := 50
 STATE_LOCK_TTL_MS := 30000
 
 func empty_state() {
 	return {
-		"version": 1,
+		"version": SYNC_STATE_VERSION,
 		"imports": {}
+	}
+}
+
+func is_iso8601_utc(value) {
+	text := trim(to_string(value))
+	if len(text) != 20 {
+		return false
+	}
+
+	if is_falseish(str_contains(text, "T")) {
+		return false
+	}
+	if is_falseish(str_starts_with(text, "19")) && is_falseish(str_starts_with(text, "20")) {
+		return false
+	}
+	if substring(text, len(text) - 1, len(text)) != "Z" {
+		return false
+	}
+
+	return true
+}
+
+func migrate_import_entry(import_key, entry, default_source) {
+	entry_dict := {}
+	if type(entry) == "dict" {
+		entry_dict := entry
+	}
+
+	source_value := trim(to_string(dict_get_or(entry_dict, "source", "")))
+	if source_value == "" {
+		source_value := default_source
+	}
+
+	source_id_value := trim(to_string(dict_get_or(entry_dict, "source_id", "")))
+	if source_id_value == "" && str_contains(import_key, ":") {
+		parts := split(import_key, ":")
+		if len(parts) > 1 {
+			source_id_value := parts[1]
+		}
+	}
+
+	imported_at := trim(to_string(dict_get_or(entry_dict, "imported_at", "")))
+	if is_falseish(is_iso8601_utc(imported_at)) {
+		imported_at := current_iso8601_utc()
+	}
+
+	return {
+		"source": source_value,
+		"source_id": source_id_value,
+		"title": to_string(dict_get_or(entry_dict, "title", "")),
+		"imported_at": imported_at,
+		"destination": to_string(dict_get_or(entry_dict, "destination", "")),
+		"note_id": to_string(dict_get_or(entry_dict, "note_id", ""))
+	}
+}
+
+export func migrate_state(state_input) {
+	if type(state_input) != "dict" {
+		return empty_state()
+	}
+
+	legacy_imports := dict_get_or(state_input, "imports", {})
+	migrated_imports := {}
+
+	if type(legacy_imports) == "dict" {
+		import_keys := keys(legacy_imports)
+		i := 0
+		while i < len(import_keys) {
+			import_key := import_keys[i]
+			default_source := ""
+			if str_contains(import_key, ":") {
+				parts := split(import_key, ":")
+				default_source := parts[0]
+			}
+			migrated_imports[import_key] := migrate_import_entry(
+				import_key,
+				dict_get_or(legacy_imports, import_key, {}),
+				default_source
+			)
+			i := i + 1
+		}
+	}
+
+	return {
+		"version": SYNC_STATE_VERSION,
+		"imports": migrated_imports
 	}
 }
 
@@ -152,13 +239,13 @@ func merge_state_for_save(existing_state, incoming_state) {
 	}
 
 	if type(incoming_state) == "dict" {
-		incoming_version := dict_get_or(incoming_state, "version", dict_get_or(state_out, "version", 1))
-		state_out["version"] := incoming_version
 		state_out["imports"] := merge_import_maps(
 			dict_get_or(state_out, "imports", {}),
 			dict_get_or(incoming_state, "imports", {})
 		)
 	}
+
+	state_out["version"] := SYNC_STATE_VERSION
 
 	return state_out
 }
@@ -172,13 +259,7 @@ export func load_state(state_path) {
 		raw := read_file(state_path)
 		loaded_state := parse_json(raw)
 		if type(loaded_state) == "dict" {
-			if has_key(loaded_state, "imports") == 0 {
-				loaded_state["imports"] := {}
-			}
-			if has_key(loaded_state, "version") == 0 {
-				loaded_state["version"] := 1
-			}
-			return loaded_state
+			return migrate_state(loaded_state)
 		}
 	} except err {
 		# Corrupt state file — start fresh

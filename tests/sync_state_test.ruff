@@ -1,7 +1,7 @@
 # TotalRecall Tests — Sync State Module
 
 from src.core.common import is_trueish, is_falseish, dict_get_or, str_contains
-from src.core.sync_state import load_state, save_state, save_state_with_lock_options, is_imported, record_import, get_import_count
+from src.core.sync_state import load_state, save_state, save_state_with_lock_options, migrate_state, is_imported, record_import, get_import_count
 
 TEST_STATE_PATH := "/tmp/totalrecall_test_state.json"
 TEST_STATE_LOCK_PATH := "/tmp/totalrecall_test_state.json.lock"
@@ -12,20 +12,20 @@ test "load_state returns empty state for non-existent file" {
 	try { delete_file(TEST_STATE_LOCK_PATH) } except err {}
 
 	state := load_state(TEST_STATE_PATH)
-	assert_equal(state["version"], 1)
+	assert_equal(state["version"], 2)
 	assert_equal(type(state["imports"]), "dict")
 	assert_equal(len(keys(state["imports"])), 0)
 }
 
 test "save_state and load_state roundtrip" {
 	state := {
-		"version": 1,
+		"version": 2,
 		"imports": {
 			"fathom:rec_1": {
 				"source": "fathom",
 				"source_id": "rec_1",
 				"title": "Test Meeting",
-				"imported_at": "imported",
+				"imported_at": "2026-06-01T00:00:00Z",
 				"destination": "strata",
 				"note_id": "note-123"
 			}
@@ -36,7 +36,7 @@ test "save_state and load_state roundtrip" {
 	assert_true(saved)
 
 	loaded := load_state(TEST_STATE_PATH)
-	assert_equal(loaded["version"], 1)
+	assert_equal(loaded["version"], 2)
 	assert_equal(len(keys(loaded["imports"])), 1)
 	assert_false(path_exists(TEST_STATE_LOCK_PATH))
 
@@ -47,7 +47,7 @@ test "save_state and load_state roundtrip" {
 
 test "is_imported detects existing imports" {
 	state := {
-		"version": 1,
+		"version": 2,
 		"imports": {
 			"fathom:rec_abc": {"source": "fathom", "source_id": "rec_abc"}
 		}
@@ -59,7 +59,7 @@ test "is_imported detects existing imports" {
 
 test "record_import adds new entry" {
 	state := {
-		"version": 1,
+		"version": 2,
 		"imports": {}
 	}
 
@@ -71,7 +71,7 @@ test "record_import adds new entry" {
 
 test "record_import auto-generates ISO imported_at when override is empty" {
 	state := {
-		"version": 1,
+		"version": 2,
 		"imports": {}
 	}
 
@@ -86,7 +86,7 @@ test "record_import auto-generates ISO imported_at when override is empty" {
 
 test "get_import_count returns correct count" {
 	state := {
-		"version": 1,
+		"version": 2,
 		"imports": {
 			"fathom:rec_1": {},
 			"fathom:rec_2": {},
@@ -109,7 +109,7 @@ test "save_state_with_lock_options recovers from stale lock file" {
 	write_file(TEST_STATE_LOCK_PATH, stale_lock, true)
 
 	state := {
-		"version": 1,
+		"version": 2,
 		"imports": {}
 	}
 	saved := save_state_with_lock_options(TEST_STATE_PATH, state, {
@@ -138,7 +138,7 @@ test "save_state_with_lock_options fails when active lock is held" {
 	write_file(TEST_STATE_LOCK_PATH, active_lock, true)
 
 	state := {
-		"version": 1,
+		"version": 2,
 		"imports": {}
 	}
 	saved := save_state_with_lock_options(TEST_STATE_PATH, state, {
@@ -159,7 +159,7 @@ test "save_state merges imports to avoid lost updates across concurrent writers"
 	try { delete_file(TEST_STATE_LOCK_PATH) } except err {}
 
 	state_a := {
-		"version": 1,
+		"version": 2,
 		"imports": {
 			"fathom:rec_a": {
 				"source": "fathom",
@@ -169,7 +169,7 @@ test "save_state merges imports to avoid lost updates across concurrent writers"
 	}
 
 	state_b := {
-		"version": 1,
+		"version": 2,
 		"imports": {
 			"fathom:rec_b": {
 				"source": "fathom",
@@ -187,6 +187,30 @@ test "save_state merges imports to avoid lost updates across concurrent writers"
 
 	try { delete_file(TEST_STATE_PATH) } except err {}
 	try { delete_file(TEST_STATE_LOCK_PATH) } except err {}
+}
+
+test "migrate_state upgrades v1 entries and timestamps" {
+	legacy_state := {
+		"version": 1,
+		"imports": {
+			"fathom:rec_legacy": {
+				"source": "fathom",
+				"source_id": "rec_legacy",
+				"title": "Legacy Meeting",
+				"imported_at": "imported",
+				"destination": "strata",
+				"note_id": "note-old"
+			}
+		}
+	}
+
+	migrated := migrate_state(legacy_state)
+	assert_equal(migrated["version"], 2)
+	entry := migrated["imports"]["fathom:rec_legacy"]
+	imported_at := dict_get_or(entry, "imported_at", "")
+	assert_true(str_contains(imported_at, "T"))
+	assert_true(str_contains(imported_at, "Z"))
+	assert_equal(len(imported_at), 20)
 }
 
 print("All sync state tests passed!")

@@ -38,7 +38,8 @@ Legend:
 	- Delivered lock-file guarded state saves (`.lock`), atomic temp-file rename writes, and merge-on-save conflict protection verified by `tests/state_concurrency_harness.py`.
 - [x] [P0] Replace placeholder `imported_at` with a real ISO 8601 UTC timestamp.
 	- Delivered runtime UTC formatter from epoch seconds plus sync-state and note metadata population with deterministic timestamp tests.
-- [ ] [P0] Add schema versioning + migrations for sync state format changes.
+- [x] [P0] Add schema versioning + migrations for sync state format changes.
+	- Delivered sync-state schema v2 with load-time migration of legacy imports and timestamp normalization coverage in `tests/sync_state_test.ruff`.
 - [ ] [P0] Add strict non-zero exit codes for all failure classes (config/network/parse/write).
 - [ ] [P0] Add resumable run behavior for partial failures (resume where prior run stopped).
 - [ ] [P0] Add deterministic idempotency contract tests:

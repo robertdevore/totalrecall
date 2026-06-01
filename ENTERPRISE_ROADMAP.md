@@ -44,8 +44,9 @@ Legend:
 	- Delivered explicit exit-code contract and deterministic class validation in `tests/exit_codes_harness.py`.
 - [x] [P0] Add resumable run behavior for partial failures (resume where prior run stopped).
 	- Delivered per-item state checkpointing after successful writes and deterministic resume validation in `tests/resume_partial_failure_harness.py`.
-- [ ] [P0] Add deterministic idempotency contract tests:
+- [x] [P0] Add deterministic idempotency contract tests:
 	- Same source input should not duplicate writes across repeated runs.
+	- Delivered repeat-run duplicate-prevention contract validation in `tests/idempotency_contract_harness.py`.
 - [ ] [P0] Add failure budget tests for network retry behavior (timeouts, connection refused, 429/5xx).
 - [ ] [P0] Align README known-limitations section with current implementation status each release.
 

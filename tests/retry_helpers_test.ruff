@@ -1,0 +1,29 @@
+# TotalRecall Tests — Retry Helpers
+
+from src.core.common import is_retryable_http_status, is_retryable_http_error, retry_backoff_ms
+
+test "is_retryable_http_status marks transient statuses" {
+	assert_true(is_retryable_http_status(408))
+	assert_true(is_retryable_http_status(429))
+	assert_true(is_retryable_http_status(500))
+	assert_true(is_retryable_http_status(503))
+	assert_false(is_retryable_http_status(404))
+	assert_false(is_retryable_http_status(401))
+}
+
+test "is_retryable_http_error matches common transient transport failures" {
+	assert_true(is_retryable_http_error("dial tcp: connection refused"))
+	assert_true(is_retryable_http_error("request timed out"))
+	assert_true(is_retryable_http_error("Temporary failure in name resolution"))
+	assert_false(is_retryable_http_error("invalid API key"))
+}
+
+test "retry_backoff_ms grows exponentially and caps" {
+	assert_equal(retry_backoff_ms(100, 1), 100)
+	assert_equal(retry_backoff_ms(100, 2), 200)
+	assert_equal(retry_backoff_ms(100, 3), 400)
+	assert_equal(retry_backoff_ms(500, 5), 2000)
+	assert_equal(retry_backoff_ms(0, 1), 1)
+}
+
+print("All retry helper tests passed!")

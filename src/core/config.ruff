@@ -1,0 +1,196 @@
+# TotalRecall — Config Module
+#
+# Loads configuration from:
+#   1. Environment variables
+#   2. Local config file (.totalrecall.local) in current directory or home
+#   3. Safe defaults
+#
+# Never logs or returns API keys in plaintext.
+
+from src.core.common import is_trueish, is_falseish, dict_get_or, str_contains, str_starts_with
+
+DEFAULT_STRATA_API_BASE_URL := "http://127.0.0.1:3939"
+DEFAULT_STATE_FILENAME := ".totalrecall-state.json"
+DEFAULT_CONFIG_FILENAME := ".totalrecall.local"
+DEFAULT_FATHOM_API_BASE := "https://api.fathom.ai/external/v1"
+DEFAULT_RETRY_MAX_ATTEMPTS := 3
+DEFAULT_RETRY_BACKOFF_MS := 100
+
+func resolve_config_file_path(config_path_override) {
+	if config_path_override != "" {
+		if is_trueish(path_exists(config_path_override)) {
+			return config_path_override
+		}
+		return ""
+	}
+
+	custom := trim(env("TOTALRECALL_CONFIG"))
+	if custom != "" {
+		if is_trueish(path_exists(custom)) {
+			return custom
+		}
+	}
+
+	cwd_config := DEFAULT_CONFIG_FILENAME
+	if is_trueish(path_exists(cwd_config)) {
+		return cwd_config
+	}
+
+	home := trim(env("HOME"))
+	if home != "" {
+		home_config := home + "/" + DEFAULT_CONFIG_FILENAME
+		if is_trueish(path_exists(home_config)) {
+			return home_config
+		}
+	}
+
+	return ""
+}
+
+func parse_config_file(file_path) {
+	if file_path == "" {
+		return {}
+	}
+
+	parsed_config := {}
+	try {
+		raw := read_file(file_path)
+		lines := split(raw, "\n")
+		i := 0
+		while i < len(lines) {
+			trimmed := trim(lines[i])
+			if trimmed != "" && is_falseish(str_starts_with(trimmed, "#")) {
+				eq_pos := index_of(trimmed, "=")
+				if eq_pos >= 0 {
+					key := trim(substring(trimmed, 0, eq_pos))
+					value := trim(substring(trimmed, eq_pos + 1, len(trimmed)))
+					if key != "" {
+						parsed_config[key] := value
+					}
+				}
+			}
+			i := i + 1
+		}
+	} except err {
+		# Config file read failure is non-fatal; fall back to env vars
+	}
+
+	return parsed_config
+}
+
+export func load_config(config_path_override) {
+	config := {
+		"fathom_api_key": "",
+		"fathom_api_base": DEFAULT_FATHOM_API_BASE,
+		"strata_api_base_url": DEFAULT_STRATA_API_BASE_URL,
+		"strata_api_token": "",
+		"state_path": "",
+		"verbose": false,
+		"dry_run": false,
+		"force": false,
+		"since": "",
+		"limit": 25,
+		"retry_max_attempts": DEFAULT_RETRY_MAX_ATTEMPTS,
+		"retry_backoff_ms": DEFAULT_RETRY_BACKOFF_MS,
+		"tags": ["udc", "transcripts"],
+		"include_summary": false,
+		"include_action_items": false,
+		"_config_error": ""
+	}
+
+	config_file := resolve_config_file_path(config_path_override)
+	if config_path_override != "" && config_file == "" {
+		config["_config_error"] := "Config file not found: " + config_path_override
+	}
+
+	file_config := parse_config_file(config_file)
+	if is_trueish(has_key(file_config, "FATHOM_API_KEY")) {
+		config["fathom_api_key"] := trim(to_string(file_config["FATHOM_API_KEY"]))
+	}
+	if is_trueish(has_key(file_config, "FATHOM_API_BASE")) {
+		config["fathom_api_base"] := trim(to_string(file_config["FATHOM_API_BASE"]))
+	}
+	if is_trueish(has_key(file_config, "STRATA_API_BASE_URL")) {
+		config["strata_api_base_url"] := trim(to_string(file_config["STRATA_API_BASE_URL"]))
+	}
+	if is_trueish(has_key(file_config, "STRATA_API_TOKEN")) {
+		config["strata_api_token"] := trim(to_string(file_config["STRATA_API_TOKEN"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_STATE_PATH")) {
+		config["state_path"] := trim(to_string(file_config["TOTALRECALL_STATE_PATH"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_LIMIT")) {
+		config["limit"] := trim(to_string(file_config["TOTALRECALL_LIMIT"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_RETRY_MAX_ATTEMPTS")) {
+		config["retry_max_attempts"] := trim(to_string(file_config["TOTALRECALL_RETRY_MAX_ATTEMPTS"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_RETRY_BACKOFF_MS")) {
+		config["retry_backoff_ms"] := trim(to_string(file_config["TOTALRECALL_RETRY_BACKOFF_MS"]))
+	}
+
+	env_api_key := trim(env("FATHOM_API_KEY"))
+	if env_api_key != "" {
+		config["fathom_api_key"] := env_api_key
+	}
+
+	env_strata_url := trim(env("STRATA_API_BASE_URL"))
+	if env_strata_url != "" {
+		config["strata_api_base_url"] := env_strata_url
+	}
+
+	env_strata_token := trim(env("STRATA_API_TOKEN"))
+	if env_strata_token != "" {
+		config["strata_api_token"] := env_strata_token
+	}
+
+	env_state_path := trim(env("TOTALRECALL_STATE_PATH"))
+	if env_state_path != "" {
+		config["state_path"] := env_state_path
+	}
+
+	env_retry_max_attempts := trim(env("TOTALRECALL_RETRY_MAX_ATTEMPTS"))
+	if env_retry_max_attempts != "" {
+		config["retry_max_attempts"] := env_retry_max_attempts
+	}
+
+	env_retry_backoff_ms := trim(env("TOTALRECALL_RETRY_BACKOFF_MS"))
+	if env_retry_backoff_ms != "" {
+		config["retry_backoff_ms"] := env_retry_backoff_ms
+	}
+
+	if config["state_path"] == "" {
+		home := trim(env("HOME"))
+		if home != "" {
+			config["state_path"] := home + "/" + DEFAULT_STATE_FILENAME
+		} else {
+			config["state_path"] := DEFAULT_STATE_FILENAME
+		}
+	}
+
+	return config
+}
+
+export func validate_config(config) {
+	if has_key(config, "_config_error") == 1 {
+		config_error := dict_get_or(config, "_config_error", "")
+		if config_error != "" {
+			return config_error
+		}
+	}
+
+	if config["fathom_api_key"] == "" {
+		return "Missing Fathom API key. Set FATHOM_API_KEY environment variable or add it to .totalrecall.local"
+	}
+	return ""
+}
+
+export func mask_api_key(key) {
+	if key == "" {
+		return "(not set)"
+	}
+	if len(key) <= 8 {
+		return "(set, too short to mask)"
+	}
+	return substring(key, 0, 4) + "..." + substring(key, len(key) - 4, len(key))
+}

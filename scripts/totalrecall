@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+# =============================================================================
+# TotalRecall — Shell Wrapper
+# =============================================================================
+#
+# Usage:
+#   totalrecall fathom pull [options]
+#   totalrecall --help
+#
+# This wrapper invokes the Ruff runtime to execute main.ruff.
+# =============================================================================
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+TOTALRECALL_DIR="$(dirname "$SCRIPT_DIR")"
+MAIN_RUFF="$TOTALRECALL_DIR/main.ruff"
+
+# Resolve ruff binary
+RUFF_BIN="${RUFF_BIN:-$HOME/2026/ruff/target/release/ruff}"
+
+# Check if main.ruff exists
+if [[ ! -f "$MAIN_RUFF" ]]; then
+	echo "Error: main.ruff not found at $MAIN_RUFF"
+	echo "Make sure TotalRecall is installed correctly."
+	exit 1
+fi
+
+# Build the command
+# Pass all arguments through to the Ruff script
+exec "$RUFF_BIN" run "$MAIN_RUFF" -- "$@"

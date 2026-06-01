@@ -1,0 +1,20 @@
+# TotalRecall local configuration
+# Copy this file to .totalrecall.local and fill in your values.
+# The .totalrecall.local file is git-ignored and never committed.
+
+# Fathom API key (required for fathom provider)
+# Get yours at: https://app.fathom.video/settings/account/integrations
+FATHOM_API_KEY=your-fathom-api-key-here
+
+# Strata API base URL (default: http://127.0.0.1:3939)
+STRATA_API_BASE_URL=http://127.0.0.1:3939
+
+# Optional Strata auth token
+# STRATA_API_TOKEN=your-token-here
+
+# Optional: paths for sync state
+# TOTALRECALL_STATE_PATH=~/.totalrecall-state.json
+
+# Optional: network retry tuning
+# TOTALRECALL_RETRY_MAX_ATTEMPTS=3
+# TOTALRECALL_RETRY_BACKOFF_MS=100

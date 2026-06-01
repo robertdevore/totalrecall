@@ -1,0 +1,76 @@
+# TotalRecall Tests — Artifact Model
+
+from src.core.common import is_trueish, is_falseish, dict_get_or
+from src.core.artifact import new_artifact, format_artifact_note_body, import_key
+
+test "new_artifact creates correct structure" {
+	artifact := new_artifact(
+		"fathom",
+		"rec_abc123",
+		"Test Meeting",
+		"2026-06-01",
+		"meeting_transcript",
+		"## Transcript\n\nHello world",
+		["udc", "transcripts"],
+		{"source_url": "https://example.com"}
+	)
+
+	assert_equal(artifact["source"], "fathom")
+	assert_equal(artifact["source_id"], "rec_abc123")
+	assert_equal(artifact["title"], "Test Meeting")
+	assert_equal(artifact["created_at"], "2026-06-01")
+	assert_equal(artifact["artifact_type"], "meeting_transcript")
+	assert_equal(artifact["body"], "## Transcript\n\nHello world")
+	assert_equal(len(artifact["tags"]), 2)
+}
+
+test "import_key generates correct key" {
+	artifact := new_artifact(
+		"fathom",
+		"rec_xyz",
+		"Title",
+		"2026-06-01",
+		"meeting_transcript",
+		"Body",
+		[],
+		{}
+	)
+	key := import_key(artifact)
+	assert_equal(key, "fathom:rec_xyz")
+}
+
+test "format_artifact_note_body includes title and metadata" {
+	artifact := new_artifact(
+		"fathom",
+		"rec_test",
+		"My Meeting",
+		"2026-06-01",
+		"meeting_transcript",
+		"Hello, this is the transcript.",
+		["udc", "transcripts"],
+		{
+			"source_url": "https://app.fathom.video/meeting/rec_test",
+			"fathom_url": "https://app.fathom.video/meeting/rec_test"
+		}
+	)
+
+	body := format_artifact_note_body(artifact)
+
+	# Should start with the title as H1
+	assert_true(str_starts_with(body, "# My Meeting"))
+
+	# Should contain the metadata block
+	assert_true(str_contains(body, "<!-- totalrecall-meta"))
+
+	# Should contain the source tracking
+	assert_true(str_contains(body, "source: fathom"))
+	assert_true(str_contains(body, "source_id: rec_test"))
+
+	# Should contain the transcript
+	assert_true(str_contains(body, "Hello, this is the transcript."))
+
+	# Should contain version
+	assert_true(str_contains(body, "totalrecall_version"))
+}
+
+print("All artifact tests passed!")

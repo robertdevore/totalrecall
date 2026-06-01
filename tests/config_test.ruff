@@ -1,0 +1,39 @@
+# TotalRecall Tests — Config Module
+
+from src.core.common import is_trueish, is_falseish, dict_get_or, str_contains, str_starts_with
+from src.core.config import load_config, validate_config, mask_api_key
+
+test "mask_api_key masks keys correctly" {
+	# Empty key
+	assert_equal(mask_api_key(""), "(not set)")
+
+	# Short key
+	assert_equal(mask_api_key("abc"), "(set, too short to mask)")
+
+	# Normal key
+	masked := mask_api_key("sk_test_abcdefghijklmnop")
+	# Should start with first 4 and end with last 4
+	assert_true(str_starts_with(masked, "sk_t"))
+	assert_true(str_contains(masked, "..."))
+}
+
+test "validate_config returns error when API key missing" {
+	config := {
+		"fathom_api_key": "",
+		"strata_api_base_url": "http://127.0.0.1:3939"
+	}
+	err := validate_config(config)
+	assert_true(err != "")
+	assert_true(str_contains(err, "FATHOM_API_KEY"))
+}
+
+test "validate_config passes when API key present" {
+	config := {
+		"fathom_api_key": "test-key-123",
+		"strata_api_base_url": "http://127.0.0.1:3939"
+	}
+	err := validate_config(config)
+	assert_equal(err, "")
+}
+
+print("All config tests passed!")

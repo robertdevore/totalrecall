@@ -1,0 +1,557 @@
+# TotalRecall — CLI Entry Point
+#
+# Usage: ruff run main.ruff fathom pull [--since YYYY-MM-DD] [--limit N] [--dry-run] [--force] [--verbose]
+#
+# See README.md for full documentation.
+
+from src.core.common import is_trueish, is_falseish, dict_get_or, str_contains, str_starts_with
+from src.core.config import load_config, validate_config, mask_api_key
+from src.core.artifact import import_key, format_artifact_note_body
+from src.core.sync_state import load_state, save_state, is_imported, record_import
+from src.providers.fathom import pull_meetings
+from src.destinations.strata import create_note_with_retry_settings, check_strata_health_with_retry_settings
+
+# Parse CLI arguments
+# Returns a dict with subcommand and parsed flags
+func parse_cli_args(argv) {
+	args := {
+		"subcommand": "",
+		"since": "",
+		"limit": 0,
+		"dry_run": false,
+		"force": false,
+		"verbose": false,
+		"include_summary": false,
+		"include_action_items": false,
+		"config_path": "",
+		"tags": []
+	}
+
+	n := len(argv)
+	if n < 1 {
+		return args
+	}
+
+	i := 0
+	while i < n {
+		arg := argv[i]
+
+		if arg == "fathom" || arg == "pull" {
+			# Positional subcommands
+			if args["subcommand"] == "" {
+				args["subcommand"] := arg
+			} else {
+				args["subcommand"] := args["subcommand"] + " " + arg
+			}
+		} else if arg == "--since" || arg == "-s" {
+			if i + 1 < n {
+				args["since"] := argv[i + 1]
+				i := i + 1
+			}
+		} else if arg == "--limit" || arg == "-n" {
+			if i + 1 < n {
+				limit_val := argv[i + 1]
+				args["limit"] := limit_val
+				i := i + 1
+			}
+		} else if arg == "--dry-run" {
+			args["dry_run"] := true
+		} else if arg == "--force" {
+			args["force"] := true
+		} else if arg == "--verbose" || arg == "-v" {
+			args["verbose"] := true
+		} else if arg == "--include-summary" {
+			args["include_summary"] := true
+		} else if arg == "--include-action-items" {
+			args["include_action_items"] := true
+		} else if arg == "--tag" {
+			if i + 1 < n {
+				args["tags"] := push(args["tags"], argv[i + 1])
+				i := i + 1
+			}
+		} else if arg == "--config" || arg == "-c" {
+			if i + 1 < n {
+				args["config_path"] := argv[i + 1]
+				i := i + 1
+			}
+		} else if arg == "--help" || arg == "-h" {
+			print_usage()
+			args["subcommand"] := "help"
+			return args
+		}
+
+		i := i + 1
+	}
+
+	return args
+}
+
+func print_usage() {
+	println("TotalRecall — local-first ingestion tool for importing meetings into Strata.")
+	println("")
+	println("Usage:")
+	println("  totalrecall fathom pull [options]")
+	println("")
+	println("Options:")
+	println("  --since YYYY-MM-DD    Only import meetings after this date")
+	println("  --limit N             Maximum meetings to import (default: 25)")
+	println("  --dry-run             Preview what would be imported without creating notes")
+	println("  --force               Re-import meetings even if previously imported")
+	println("  --verbose, -v         Show detailed progress and diagnostics")
+	println("  --include-summary     Include meeting summary in the note body")
+	println("  --include-action-items Include action items in the note body")
+	println("  --tag TAG             Add an extra tag (repeatable; udc and transcripts are always added)")
+	println("  --config PATH         Path to config file (default: .totalrecall.local)")
+	println("  --help, -h            Show this help message")
+	println("")
+	println("Configuration:")
+	println("  Set FATHOM_API_KEY environment variable or add it to .totalrecall.local")
+	println("  Set STRATA_API_BASE_URL to override Strata API URL (default: http://127.0.0.1:3939)")
+	println("  Set TOTALRECALL_RETRY_MAX_ATTEMPTS and TOTALRECALL_RETRY_BACKOFF_MS to tune retries")
+	println("")
+	println("Example:")
+	println("  totalrecall fathom pull --since 2026-05-01 --limit 5")
+	println("  totalrecall fathom pull --dry-run --verbose")
+}
+
+# Convert a string limit to integer, with fallback
+func is_positive_integer_string(value) {
+	if value == "" {
+		return false
+	}
+
+	has_non_zero := false
+	i := 0
+	while i < len(value) {
+		char := substring(value, i, i + 1)
+		if char < "0" || char > "9" {
+			return false
+		}
+		if char != "0" {
+			has_non_zero := true
+		}
+		i := i + 1
+	}
+
+	return has_non_zero
+}
+
+# Validates limit and returns {ok, value, error}
+func parse_limit(raw_limit, default_value) {
+	if raw_limit == 0 || raw_limit == "0" || raw_limit == "" {
+		return {"ok": true, "value": default_value, "error": ""}
+	}
+
+	if type(raw_limit) == "string" {
+		parsed := trim(raw_limit)
+		if is_positive_integer_string(parsed) {
+			return {"ok": true, "value": parsed, "error": ""}
+		}
+		return {"ok": false, "value": default_value, "error": "Invalid --limit value: " + parsed + ". Use a positive integer."}
+	}
+
+	if type(raw_limit) == "int" || type(raw_limit) == "float" {
+		as_text := trim(to_string(raw_limit))
+		if index_of(as_text, ".") >= 0 {
+			return {"ok": false, "value": default_value, "error": "Invalid --limit value: " + as_text + ". Use a positive integer."}
+		}
+		if is_positive_integer_string(as_text) {
+			return {"ok": true, "value": raw_limit, "error": ""}
+		}
+		return {"ok": false, "value": default_value, "error": "Invalid --limit value: " + as_text + ". Use a positive integer."}
+	}
+
+	return {"ok": false, "value": default_value, "error": "Invalid --limit value type. Use a positive integer."}
+}
+
+func parse_positive_int_setting(raw_value, default_value, setting_name) {
+	if raw_value == "" {
+		return {"ok": true, "value": default_value, "error": ""}
+	}
+
+	if type(raw_value) == "string" {
+		parsed := trim(raw_value)
+		if parsed == "" {
+			return {"ok": true, "value": default_value, "error": ""}
+		}
+
+		try {
+			as_int := parse_int(parsed)
+			if as_int > 0 {
+				return {"ok": true, "value": as_int, "error": ""}
+			}
+			return {"ok": false, "value": default_value, "error": "Invalid " + setting_name + " value: " + parsed + ". Use a positive integer."}
+		} except err {
+			return {"ok": false, "value": default_value, "error": "Invalid " + setting_name + " value: " + parsed + ". Use a positive integer."}
+		}
+	}
+
+	if type(raw_value) == "int" {
+		if raw_value > 0 {
+			return {"ok": true, "value": raw_value, "error": ""}
+		}
+		return {"ok": false, "value": default_value, "error": "Invalid " + setting_name + " value: " + to_string(raw_value) + ". Use a positive integer."}
+	}
+
+	if type(raw_value) == "float" {
+		as_text := trim(to_string(raw_value))
+		if index_of(as_text, ".") >= 0 {
+			return {"ok": false, "value": default_value, "error": "Invalid " + setting_name + " value: " + as_text + ". Use a positive integer."}
+		}
+		if raw_value > 0 {
+			return {"ok": true, "value": raw_value, "error": ""}
+		}
+		return {"ok": false, "value": default_value, "error": "Invalid " + setting_name + " value: " + as_text + ". Use a positive integer."}
+	}
+
+	return {"ok": false, "value": default_value, "error": "Invalid " + setting_name + " value type. Use a positive integer."}
+}
+
+# Main entry point
+func main() {
+	argv := args()
+
+	cli_args := parse_cli_args(argv)
+
+	if cli_args["subcommand"] == "help" {
+		return
+	}
+
+	subcommand := cli_args["subcommand"]
+
+	if subcommand != "fathom pull" && subcommand != "fathom" && str_contains(subcommand, "fathom") == false {
+		println("Error: Unknown command. Use 'totalrecall fathom pull' to import Fathom meetings.")
+		println("Run 'totalrecall --help' for usage information.")
+		return
+	}
+
+	# Load configuration
+	config := load_config(cli_args["config_path"])
+
+	limit_result := parse_limit(dict_get_or(config, "limit", 25), 25)
+	if is_falseish(dict_get_or(limit_result, "ok", false)) {
+		println("Error: " + dict_get_or(limit_result, "error", "Invalid limit value"))
+		return
+	}
+	config["limit"] := dict_get_or(limit_result, "value", 25)
+
+	retry_attempts_result := parse_positive_int_setting(dict_get_or(config, "retry_max_attempts", 3), 3, "TOTALRECALL_RETRY_MAX_ATTEMPTS")
+	if is_falseish(dict_get_or(retry_attempts_result, "ok", false)) {
+		println("Error: " + dict_get_or(retry_attempts_result, "error", "Invalid retry attempts value"))
+		return
+	}
+	config["retry_max_attempts"] := dict_get_or(retry_attempts_result, "value", 3)
+
+	retry_backoff_result := parse_positive_int_setting(dict_get_or(config, "retry_backoff_ms", 100), 100, "TOTALRECALL_RETRY_BACKOFF_MS")
+	if is_falseish(dict_get_or(retry_backoff_result, "ok", false)) {
+		println("Error: " + dict_get_or(retry_backoff_result, "error", "Invalid retry backoff value"))
+		return
+	}
+	config["retry_backoff_ms"] := dict_get_or(retry_backoff_result, "value", 100)
+
+	# Override with CLI flags
+	if cli_args["verbose"] == true {
+		config["verbose"] := true
+	}
+	if cli_args["dry_run"] == true {
+		config["dry_run"] := true
+	}
+	if cli_args["force"] == true {
+		config["force"] := true
+	}
+	if cli_args["since"] != "" {
+		config["since"] := cli_args["since"]
+	}
+	if cli_args["include_summary"] == true {
+		config["include_summary"] := true
+	}
+	if cli_args["include_action_items"] == true {
+		config["include_action_items"] := true
+	}
+
+	limit_val := cli_args["limit"]
+	if limit_val != 0 && limit_val != "0" {
+		limit_result := parse_limit(limit_val, 25)
+		if is_falseish(dict_get_or(limit_result, "ok", false)) {
+			println("Error: " + dict_get_or(limit_result, "error", "Invalid limit value"))
+			return
+		}
+		config["limit"] := dict_get_or(limit_result, "value", 25)
+	}
+
+	# Add extra CLI tags to config tags
+	if len(cli_args["tags"]) > 0 {
+		existing_tags := config["tags"]
+		ti := 0
+		while ti < len(cli_args["tags"]) {
+			tag := cli_args["tags"][ti]
+			# Avoid duplicates
+			already_present := false
+			ei := 0
+			while ei < len(existing_tags) {
+				if existing_tags[ei] == tag {
+					already_present := true
+				}
+				ei := ei + 1
+			}
+			if is_falseish(already_present) {
+				existing_tags := push(existing_tags, tag)
+			}
+			ti := ti + 1
+		}
+		config["tags"] := existing_tags
+	}
+
+	verbose := config["verbose"]
+	dry_run := config["dry_run"]
+	force := config["force"]
+
+	# Validate required config
+	validation_error := validate_config(config)
+	if validation_error != "" {
+		println("Error: " + validation_error)
+		return
+	}
+
+	if verbose {
+		println("TotalRecall v0.1.0")
+		println("API key: " + mask_api_key(config["fathom_api_key"]))
+		println("Strata: " + config["strata_api_base_url"])
+		println("State: " + config["state_path"])
+		println("Retry: attempts=" + to_string(config["retry_max_attempts"]) + ", backoff_ms=" + to_string(config["retry_backoff_ms"]))
+		if dry_run {
+			println("Mode: DRY RUN (no notes will be created)")
+		}
+		if force {
+			println("Mode: FORCE (re-import enabled)")
+		}
+		println("")
+	}
+
+	# Check Strata connectivity (skip in dry-run if we won't write anyway)
+	if is_falseish(dry_run) {
+		if verbose {
+			println("Checking Strata connectivity...")
+		}
+
+		health := check_strata_health_with_retry_settings(
+			config["strata_api_base_url"],
+			config["strata_api_token"],
+			config["retry_max_attempts"],
+			config["retry_backoff_ms"]
+		)
+		if is_falseish(dict_get_or(health, "ok", false)) {
+			err := dict_get_or(health, "error", "Strata not reachable")
+			println("Error: " + err)
+			println("Make sure Strata is running before importing. Start Strata and try again.")
+			return
+		}
+
+		if verbose {
+			println("Strata is reachable.")
+			println("")
+		}
+	}
+
+	# Load sync state
+	state := load_state(config["state_path"])
+	if verbose {
+		println("Sync state loaded: " + to_string(len(keys(state["imports"]))) + " previous imports tracked.")
+		println("")
+	}
+
+	# Build fetch options
+	fetch_options := {
+		"limit": config["limit"],
+		"since": config["since"],
+		"verbose": verbose,
+		"include_summary": config["include_summary"],
+		"include_action_items": config["include_action_items"],
+		"tags": config["tags"],
+		"fathom_api_base": config["fathom_api_base"],
+		"retry_max_attempts": config["retry_max_attempts"],
+		"retry_backoff_ms": config["retry_backoff_ms"]
+	}
+
+	# Step 1: Pull meetings from Fathom
+	if verbose {
+		since_msg := ""
+		if config["since"] != "" {
+			since_msg := " since " + config["since"]
+		}
+		println("Fetching Fathom meetings" + since_msg + " (limit: " + to_string(config["limit"]) + ")...")
+	}
+
+	result := pull_meetings(config["fathom_api_key"], fetch_options)
+
+	if is_falseish(dict_get_or(result, "ok", false)) {
+		println("Error: " + dict_get_or(result, "error", "Unknown error"))
+		return
+	}
+
+	artifacts := dict_get_or(result, "artifacts", [])
+	missing_transcripts := dict_get_or(result, "missing_transcripts", 0)
+
+	if len(artifacts) == 0 {
+		println("No meetings found.")
+		return
+	}
+
+	if verbose {
+		println("Fetched " + to_string(len(artifacts)) + " meetings.")
+		if missing_transcripts > 0 {
+			println("  " + to_string(missing_transcripts) + " meeting(s) have no transcript available yet.")
+		}
+		println("")
+	}
+
+	# Step 2: Process each artifact — check duplicates, create notes
+	imported := 0
+	skipped_duplicates := 0
+	failed := 0
+	would_import := []
+	would_skip_duplicates := []
+	would_skip_no_transcript := []
+	imported_notes := []
+
+	ai := 0
+	while ai < len(artifacts) {
+		artifact := artifacts[ai]
+		key := import_key(artifact)
+		title := artifact["title"]
+		source_id := artifact["source_id"]
+
+		# Check for missing transcript
+		if trim(artifact["body"]) == "" {
+			if dry_run {
+				would_skip_no_transcript := push(would_skip_no_transcript, title)
+			} else {
+				missing_transcripts := missing_transcripts + 1
+				if verbose {
+					println("Skipping (no transcript): " + title)
+				}
+			}
+			ai := ai + 1
+			continue
+		}
+
+		# Check duplicate
+		if is_trueish(is_imported(state, key)) && is_falseish(force) {
+			if dry_run {
+				would_skip_duplicates := push(would_skip_duplicates, title)
+			} else {
+				skipped_duplicates := skipped_duplicates + 1
+				if verbose {
+					println("Skipping (already imported): " + title)
+				}
+			}
+			ai := ai + 1
+			continue
+		}
+
+		if dry_run {
+			would_import := push(would_import, title)
+			ai := ai + 1
+			continue
+		}
+
+		# Create note in Strata
+		if verbose {
+			println("Creating note: " + title)
+		}
+
+		content := format_artifact_note_body(artifact)
+		tags := artifact["tags"]
+
+		note_result := create_note_with_retry_settings(
+			config["strata_api_base_url"],
+			config["strata_api_token"],
+			content,
+			tags,
+			config["retry_max_attempts"],
+			config["retry_backoff_ms"]
+		)
+
+		if is_trueish(dict_get_or(note_result, "ok", false)) {
+			note_id := dict_get_or(note_result, "note_id", "unknown")
+			imported := imported + 1
+			imported_notes := push(imported_notes, {"title": title, "note_id": note_id})
+
+			# Record in sync state (even for force re-imports)
+			state := record_import(state, key, "fathom", source_id, title, "strata", note_id)
+		} else {
+			failed := failed + 1
+			err := dict_get_or(note_result, "error", "Unknown error")
+			println("  FAILED: " + title + " — " + err)
+		}
+
+		ai := ai + 1
+	}
+
+	# Save sync state (skip in dry-run mode)
+	if is_falseish(dry_run) {
+		saved := save_state(config["state_path"], state)
+		if is_falseish(saved) {
+			println("Error: Failed to save sync state to " + config["state_path"])
+			println("Aborting to prevent duplicate imports on the next run.")
+			return
+		}
+	}
+
+	# Print summary
+	println("")
+	if dry_run {
+		println("TotalRecall dry run. No notes were created.")
+		println("")
+
+		if len(would_import) > 0 {
+			println("Would import:")
+			wi := 0
+			while wi < len(would_import) {
+				println("  - " + would_import[wi])
+				wi := wi + 1
+			}
+			println("")
+		}
+
+		if len(would_skip_duplicates) > 0 {
+			println("Would skip duplicates:")
+			wi := 0
+			while wi < len(would_skip_duplicates) {
+				println("  - " + would_skip_duplicates[wi])
+				wi := wi + 1
+			}
+			println("")
+		}
+
+		if len(would_skip_no_transcript) > 0 {
+			println("Would skip because transcript is unavailable:")
+			wi := 0
+			while wi < len(would_skip_no_transcript) {
+				println("  - " + would_skip_no_transcript[wi])
+				wi := wi + 1
+			}
+			println("")
+		}
+	} else {
+		println("TotalRecall Fathom sync complete.")
+		println("")
+		println("Imported: " + to_string(imported))
+		println("Skipped duplicates: " + to_string(skipped_duplicates))
+		println("Missing transcripts: " + to_string(missing_transcripts))
+		println("Failed: " + to_string(failed))
+
+		if len(imported_notes) > 0 {
+			println("")
+			println("New Strata notes:")
+			ni := 0
+			while ni < len(imported_notes) {
+				entry := imported_notes[ni]
+				println("  - " + entry["title"])
+				ni := ni + 1
+			}
+		}
+	}
+}
+
+main()

@@ -1,0 +1,93 @@
+# TotalRecall — Common Utilities
+#
+# Truthy helpers and shared utility functions.
+# Ruff builtins like starts_with, contains, has_key, path_exists
+# may return int-like values (0/1) instead of booleans in some contexts.
+
+export func is_trueish(value) {
+	return value == true || value == 1
+}
+
+export func is_falseish(value) {
+	return value == false || value == 0
+}
+
+export func dict_get_or(obj, key, default_value) {
+	if type(obj) != "dict" {
+		return default_value
+	}
+	if has_key(obj, key) == 1 {
+		return obj[key]
+	}
+	return default_value
+}
+
+export func str_contains(haystack, needle) {
+	return index_of(haystack, needle) >= 0
+}
+
+export func str_starts_with(s, prefix) {
+	return is_trueish(starts_with(s, prefix))
+}
+
+export func is_retryable_http_status(status) {
+	if status == 408 || status == 425 || status == 429 {
+		return true
+	}
+
+	return status >= 500 && status <= 599
+}
+
+export func is_retryable_http_error(error_text) {
+	text := to_string(error_text)
+
+	if str_contains(text, "timed out") {
+		return true
+	}
+	if str_contains(text, "timeout") {
+		return true
+	}
+	if str_contains(text, "Connection refused") {
+		return true
+	}
+	if str_contains(text, "connection refused") {
+		return true
+	}
+	if str_contains(text, "connection reset") {
+		return true
+	}
+	if str_contains(text, "temporarily unavailable") {
+		return true
+	}
+	if str_contains(text, "Temporary failure") {
+		return true
+	}
+	if str_contains(text, "dns") {
+		return true
+	}
+	if str_contains(text, "TLS handshake") {
+		return true
+	}
+
+	return false
+}
+
+export func retry_backoff_ms(base_delay_ms, attempt_number) {
+	delay := base_delay_ms
+	if delay < 1 {
+		delay := 1
+	}
+
+	i := 1
+	while i < attempt_number {
+		delay := delay * 2
+		i := i + 1
+	}
+
+	max_delay := 2000
+	if delay > max_delay {
+		return max_delay
+	}
+
+	return delay
+}

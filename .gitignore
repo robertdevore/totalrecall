@@ -1,0 +1,18 @@
+# TotalRecall local config (contains API keys — never commit)
+.totalrecall.local
+
+# Sync state (local paths — never commit)
+.totalrecall-state.json
+
+# Ruff lockfile (generated)
+ruff.lock
+
+# Ruff cache (generated)
+.ruff_cache/
+
+# Ruff test snapshots (generated)
+tests/*.out
+
+# Python cache from integration harness
+__pycache__/
+tests/__pycache__/

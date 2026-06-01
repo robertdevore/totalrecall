@@ -1,0 +1,416 @@
+# TotalRecall — Fathom Provider
+#
+# Fetches meetings and transcripts from the Fathom API.
+# Maps Fathom data into the TotalRecall Artifact model.
+#
+# Fathom API docs: https://fathom.video/api
+# Base URL: https://api.fathom.ai/external/v1
+# Auth: X-Api-Key header
+
+from src.core.common import is_trueish, is_falseish, dict_get_or, is_retryable_http_status, is_retryable_http_error, retry_backoff_ms
+from src.core.artifact import new_artifact
+
+FATHOM_API_BASE := "https://api.fathom.ai/external/v1"
+FATHOM_RETRY_MAX_ATTEMPTS := 3
+FATHOM_RETRY_BASE_DELAY_MS := 100
+
+func url_encode_component(raw_value) {
+	value := to_string(raw_value)
+	out := ""
+	i := 0
+	while i < len(value) {
+		char := substring(value, i, i + 1)
+		if char == " " {
+			out := out + "%20"
+		} else if char == "%" {
+			out := out + "%25"
+		} else if char == "&" {
+			out := out + "%26"
+		} else if char == "=" {
+			out := out + "%3D"
+		} else if char == "+" {
+			out := out + "%2B"
+		} else if char == "?" {
+			out := out + "%3F"
+		} else if char == "#" {
+			out := out + "%23"
+		} else {
+			out := out + char
+		}
+		i := i + 1
+	}
+
+	return out
+}
+
+func fathom_api_request(api_base_url, api_key, method, path, query_params, body, max_attempts, base_delay_ms) {
+	url := api_base_url + path
+
+	if type(query_params) == "dict" {
+		first_param := true
+		param_keys := keys(query_params)
+		pi := 0
+		while pi < len(param_keys) {
+			pk := param_keys[pi]
+			pv := query_params[pk]
+			if first_param {
+				url := url + "?"
+				first_param := false
+			} else {
+				url := url + "&"
+			}
+			url := url + url_encode_component(pk) + "=" + url_encode_component(pv)
+			pi := pi + 1
+		}
+	}
+
+	headers := {
+		"X-Api-Key": api_key,
+		"Accept": "application/json",
+		"Content-Type": "application/json"
+	}
+
+	request_opts := {
+		"method": method,
+		"_headers": headers,
+		"timeout": 30.0
+	}
+
+	if body != "" {
+		request_opts["_body"] := body
+	}
+
+	attempt_number := 1
+	while attempt_number <= max_attempts {
+		result := http_request(url, request_opts)
+
+		match result {
+			case Ok(resp): {
+				status := dict_get_or(resp, "_status", dict_get_or(resp, "status", 0))
+				body_text := to_string(dict_get_or(resp, "_body", dict_get_or(resp, "body", "")))
+
+				if status < 200 || status >= 300 {
+					preview := substring(body_text, 0, 300)
+					if is_trueish(is_retryable_http_status(status)) && attempt_number < max_attempts {
+						sleep(retry_backoff_ms(base_delay_ms, attempt_number))
+						attempt_number := attempt_number + 1
+						continue
+					}
+
+					return {"ok": false, "data": null, "error": "Fathom API returned HTTP " + to_string(status) + ": " + preview}
+				}
+
+				if body_text == "" {
+					return {"ok": false, "data": null, "error": "Empty response body from Fathom API"}
+				}
+
+				try {
+					parsed := parse_json(body_text)
+					return {"ok": true, "data": parsed, "error": ""}
+				} except parse_err {
+					preview := substring(body_text, 0, 300)
+					return {"ok": false, "data": null, "error": "Invalid JSON response from Fathom API: " + preview}
+				}
+			}
+			case Err(err_val): {
+				err_text := to_string(err_val)
+				if is_trueish(is_retryable_http_error(err_text)) && attempt_number < max_attempts {
+					sleep(retry_backoff_ms(base_delay_ms, attempt_number))
+					attempt_number := attempt_number + 1
+					continue
+				}
+
+				return {"ok": false, "data": null, "error": err_text}
+			}
+		}
+
+		attempt_number := attempt_number + 1
+	}
+
+	return {"ok": false, "data": null, "error": "Unexpected response from Fathom API"}
+}
+
+# Fetch meetings list from Fathom.
+# Options: limit, since (date string), include_transcript (bool)
+export func fetch_meetings(api_key, api_base_url, options) {
+	limit := dict_get_or(options, "limit", 25)
+	since := dict_get_or(options, "since", "")
+	max_attempts := dict_get_or(options, "retry_max_attempts", FATHOM_RETRY_MAX_ATTEMPTS)
+	base_delay_ms := dict_get_or(options, "retry_backoff_ms", FATHOM_RETRY_BASE_DELAY_MS)
+
+	query_params := {
+		"limit": limit
+	}
+
+	if since != "" {
+		query_params["created_after"] := since
+	}
+
+	result := fathom_api_request(api_base_url, api_key, "GET", "/meetings", query_params, "", max_attempts, base_delay_ms)
+	return result
+}
+
+# Fetch a single meeting's transcript by recording ID.
+# Fathom transcript endpoint: /recordings/{recording_id}/transcript
+export func fetch_transcript(api_key, api_base_url, recording_id, options) {
+	max_attempts := dict_get_or(options, "retry_max_attempts", FATHOM_RETRY_MAX_ATTEMPTS)
+	base_delay_ms := dict_get_or(options, "retry_backoff_ms", FATHOM_RETRY_BASE_DELAY_MS)
+
+	path := "/recordings/" + recording_id + "/transcript"
+	result := fathom_api_request(api_base_url, api_key, "GET", path, {}, "", max_attempts, base_delay_ms)
+	return result
+}
+
+# Format Fathom transcript data into a markdown string.
+# Fathom transcript format may include speaker names and timestamps.
+func format_transcript_markdown(transcript_data) {
+	if type(transcript_data) == "string" {
+		return "## Transcript\n\n" + transcript_data
+	}
+
+	# If transcript_data is a dict with segments
+	if type(transcript_data) == "dict" {
+		segments := dict_get_or(transcript_data, "segments", null)
+		if type(segments) == "array" && len(segments) > 0 {
+			md := "## Transcript\n\n"
+			si := 0
+			while si < len(segments) {
+				seg := segments[si]
+				if type(seg) == "dict" {
+					speaker := dict_get_or(seg, "speaker_name", "Speaker")
+					timestamp := dict_get_or(seg, "timestamp", "")
+					text := dict_get_or(seg, "text", "")
+
+					if timestamp != "" {
+						md := md + "**" + speaker + "** [" + timestamp + "]\n"
+					} else {
+						md := md + "**" + speaker + "**\n"
+					}
+					md := md + text + "\n\n"
+				}
+				si := si + 1
+			}
+			return md
+		}
+
+		# Fallback: try text/content fields
+		text := dict_get_or(transcript_data, "text", "")
+		if text != "" {
+			return "## Transcript\n\n" + text
+		}
+		content := dict_get_or(transcript_data, "content", "")
+		if content != "" {
+			return "## Transcript\n\n" + content
+		}
+	}
+
+	# Fallback: return raw JSON representation
+	return "## Transcript\n\n" + to_json(transcript_data)
+}
+
+# Map a Fathom meeting object into a TotalRecall Artifact.
+# meeting: dict from Fathom API response
+# transcript_data: optional transcript data
+# include_summary: whether to include meeting summary
+# include_action_items: whether to include action items
+export func map_meeting_to_artifact(meeting, transcript_data, include_summary, include_action_items, base_tags) {
+	# Extract meeting fields
+	id := dict_get_or(meeting, "id", "")
+	title := dict_get_or(meeting, "title", "Untitled Meeting")
+	created_at := dict_get_or(meeting, "created_at", "")
+	recorded_at := dict_get_or(meeting, "recorded_at", "")
+
+	# Build body
+	body := ""
+
+	# Add transcript
+	if type(transcript_data) != "null" && transcript_data != null {
+		body := body + format_transcript_markdown(transcript_data)
+		body := body + "\n"
+	}
+
+	# Optionally add summary
+	if include_summary {
+		summary := dict_get_or(meeting, "summary", "")
+		if summary != "" {
+			body := body + "## Summary\n\n" + summary + "\n\n"
+		}
+	}
+
+	# Optionally add action items
+	if include_action_items {
+		action_items := dict_get_or(meeting, "action_items", null)
+		if type(action_items) == "array" && len(action_items) > 0 {
+			body := body + "## Action Items\n\n"
+			ai := 0
+			while ai < len(action_items) {
+				item := action_items[ai]
+				body := body + "- [ ] " + to_string(item) + "\n"
+				ai := ai + 1
+			}
+			body := body + "\n"
+		}
+	}
+
+	# Build metadata
+	metadata := {
+		"source_url": "https://app.fathom.video/meeting/" + id,
+		"fathom_url": "https://app.fathom.video/meeting/" + id,
+		"recorded_at": recorded_at
+	}
+
+	if created_at != "" {
+		metadata["meeting_date"] := created_at
+	}
+
+	# Extract a date prefix from created_at for meeting_date if not already set
+	if dict_get_or(metadata, "meeting_date", "") == "" && recorded_at != "" {
+		metadata["meeting_date"] := recorded_at
+	}
+
+	artifact_tags := ["udc", "transcripts"]
+	if type(base_tags) == "array" && len(base_tags) > 0 {
+		artifact_tags := base_tags
+	}
+
+	artifact := new_artifact(
+		"fathom",
+		id,
+		title,
+		created_at,
+		"meeting_transcript",
+		body,
+		artifact_tags,
+		metadata
+	)
+
+	return artifact
+}
+
+# Fetch all meetings with their transcripts.
+# Returns array of artifacts and counts for reporting.
+export func pull_meetings(api_key, options) {
+	verbose := dict_get_or(options, "verbose", false)
+	include_summary := dict_get_or(options, "include_summary", false)
+	include_action_items := dict_get_or(options, "include_action_items", false)
+	base_tags := dict_get_or(options, "tags", ["udc", "transcripts"])
+	api_base_url := dict_get_or(options, "fathom_api_base", FATHOM_API_BASE)
+
+	# Step 1: Fetch meetings list
+	meetings_result := fetch_meetings(api_key, api_base_url, options)
+
+	if is_falseish(dict_get_or(meetings_result, "ok", false)) {
+		error_msg := dict_get_or(meetings_result, "error", "Unknown error fetching meetings")
+		return {
+			"ok": false,
+			"error": error_msg,
+			"artifacts": [],
+			"imported": 0,
+			"skipped_duplicates": 0,
+			"missing_transcripts": 0,
+			"failed": 0
+		}
+	}
+
+	data := dict_get_or(meetings_result, "data", {})
+	if type(data) != "dict" {
+		return {
+			"ok": false,
+			"error": "Unexpected meetings response format",
+			"artifacts": [],
+			"imported": 0,
+			"skipped_duplicates": 0,
+			"missing_transcripts": 0,
+			"failed": 0
+		}
+	}
+
+	meetings := dict_get_or(data, "meetings", [])
+	# Fathom may also return under "data" key
+	if type(meetings) != "array" || len(meetings) == 0 {
+		meetings := dict_get_or(data, "data", [])
+	}
+
+	if type(meetings) != "array" {
+		return {
+			"ok": false,
+			"error": "No meetings array found in Fathom response",
+			"artifacts": [],
+			"imported": 0,
+			"skipped_duplicates": 0,
+			"missing_transcripts": 0,
+			"failed": 0
+		}
+	}
+
+	artifacts := []
+	missing_transcripts := 0
+	failed := 0
+
+	mi := 0
+	while mi < len(meetings) {
+		meeting := meetings[mi]
+
+		if type(meeting) != "dict" {
+			mi := mi + 1
+			continue
+		}
+
+		id := dict_get_or(meeting, "id", "")
+		title := dict_get_or(meeting, "title", "Untitled")
+
+		if verbose {
+			println("Fetching transcript for: " + title + " (" + id + ")")
+		}
+
+		# Step 2: Fetch transcript
+		transcript_data := null
+		has_transcript := false
+
+		# Check if transcript is already included in the meeting response
+		included_transcript := dict_get_or(meeting, "transcript", null)
+		if included_transcript != null {
+			transcript_data := included_transcript
+			has_transcript := true
+		}
+
+		# Otherwise fetch via transcript endpoint
+		if is_falseish(has_transcript) {
+			transcript_result := fetch_transcript(api_key, api_base_url, id, options)
+
+			if is_trueish(dict_get_or(transcript_result, "ok", false)) {
+				transcript_data := dict_get_or(transcript_result, "data", null)
+				has_transcript := true
+			} else {
+				# Transcript might still be processing
+				if verbose {
+					err := dict_get_or(transcript_result, "error", "")
+					println("  Transcript unavailable: " + err)
+				}
+			}
+		}
+
+		if is_falseish(has_transcript) {
+			missing_transcripts := missing_transcripts + 1
+			# Still create the artifact with whatever data we have
+			transcript_data := null
+		}
+
+		# Step 3: Map to artifact
+		artifact := map_meeting_to_artifact(meeting, transcript_data, include_summary, include_action_items, base_tags)
+
+		artifacts := push(artifacts, artifact)
+
+		mi := mi + 1
+	}
+
+	return {
+		"ok": true,
+		"error": "",
+		"artifacts": artifacts,
+		"imported": 0,
+		"skipped_duplicates": 0,
+		"missing_transcripts": missing_transcripts,
+		"failed": failed
+	}
+}

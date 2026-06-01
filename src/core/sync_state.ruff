@@ -1,0 +1,88 @@
+# TotalRecall — Sync State Module
+#
+# Manages a local JSON file that tracks which artifacts have already been
+# imported, preventing duplicate Strata notes.
+#
+# Sync state shape:
+# {
+#   "version": 1,
+#   "imports": {
+#     "fathom:recording_id": {
+#       "source": "fathom",
+#       "source_id": "recording_id",
+#       "title": "Meeting Title",
+#       "imported_at": "...",
+#       "destination": "strata",
+#       "note_id": "strata-uuid"
+#     }
+#   }
+# }
+
+from src.core.common import is_trueish, is_falseish, dict_get_or
+
+func empty_state() {
+	return {
+		"version": 1,
+		"imports": {}
+	}
+}
+
+export func load_state(state_path) {
+	if is_falseish(path_exists(state_path)) {
+		return empty_state()
+	}
+
+	try {
+		raw := read_file(state_path)
+		state := parse_json(raw)
+		if type(state) == "dict" {
+			if has_key(state, "imports") == 0 {
+				state["imports"] := {}
+			}
+			if has_key(state, "version") == 0 {
+				state["version"] := 1
+			}
+			return state
+		}
+	} except err {
+		# Corrupt state file — start fresh
+	}
+
+	return empty_state()
+}
+
+export func save_state(state_path, state) {
+	try {
+		json_str := to_json(state)
+		write_file(state_path, json_str, true)
+		return true
+	} except err {
+		return false
+	}
+}
+
+export func is_imported(state, import_key) {
+	imports := state["imports"]
+	return has_key(imports, import_key) == 1
+}
+
+export func record_import(state, import_key, source, source_id, title, destination, note_id) {
+	entry := {
+		"source": source,
+		"source_id": source_id,
+		"title": title,
+		"imported_at": "imported",
+		"destination": destination,
+		"note_id": note_id
+	}
+
+	imports := dict_get_or(state, "imports", {})
+	imports[import_key] := entry
+	state["imports"] := imports
+	return state
+}
+
+export func get_import_count(state) {
+	imports := state["imports"]
+	return len(keys(imports))
+}

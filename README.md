@@ -194,6 +194,7 @@ I think we should prioritize the API work...
 TotalRecall tracks imports in a local sync state file (`~/.totalrecall-state.json`). Each import is keyed by `source:source_id` (e.g., `fathom:rec_abc123`). Running the same command twice will skip already-imported meetings.
 State writes are lock-protected and atomic to prevent corruption and lost updates during concurrent runs.
 State schema versions are migrated automatically on load to keep older state files compatible.
+Successful imports are checkpointed incrementally, so subsequent runs resume from the last persisted item after partial failures.
 
 Use `--force` to re-sync a meeting. If an existing Strata `note_id` is tracked in sync state, TotalRecall updates that note in place; otherwise it creates a new note and records it.
 

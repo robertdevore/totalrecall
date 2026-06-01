@@ -540,6 +540,14 @@ func main() {
 
 			# Record in sync state (even for force re-imports)
 			state := record_import(state, key, "fathom", source_id, title, "strata", note_id, imported_at)
+
+			# Checkpoint each successful import/update so interrupted runs can resume safely.
+			saved_checkpoint := save_state(config["state_path"], state)
+			if is_falseish(saved_checkpoint) {
+				println("Error: Failed to save sync state to " + config["state_path"])
+				println("Aborting to prevent duplicate imports on the next run.")
+				exit(EXIT_WRITE)
+			}
 		} else {
 			failed := failed + 1
 			err := dict_get_or(note_result, "error", "Unknown error")
@@ -548,16 +556,6 @@ func main() {
 		}
 
 		ai := ai + 1
-	}
-
-	# Save sync state (skip in dry-run mode)
-	if is_falseish(dry_run) {
-		saved := save_state(config["state_path"], state)
-		if is_falseish(saved) {
-			println("Error: Failed to save sync state to " + config["state_path"])
-			println("Aborting to prevent duplicate imports on the next run.")
-			exit(EXIT_WRITE)
-		}
 	}
 
 	# Print summary

@@ -1,0 +1,282 @@
+# TotalRecall
+
+> Local-first ingestion tool for importing meetings, transcripts, AI chat logs, Slack threads, GitHub activity, docs, and other work artifacts into [Strata](https://github.com/strata), your local note-taking app / second brain.
+>
+> Built with [Ruff](https://github.com/rufflang/ruff).
+
+## Vision
+
+TotalRecall ingests work artifacts from multiple sources into Strata so AI agents can work with complete local context. Everything stays on your machine — no cloud, no telemetry, no third-party services.
+
+### v1 Scope: Fathom → Strata
+
+```
+Fathom meetings + transcripts
+        ↓
+TotalRecall
+        ↓
+Strata notes tagged `udc` and `transcripts`
+```
+
+### Future Providers (not implemented yet)
+
+- Slack threads
+- ChatGPT exports
+- Claude exports
+- GitHub activity
+- Gmail
+- Google Docs
+- Linear / Jira
+- Cursor / Codex logs
+
+### Future Destinations (not implemented yet)
+
+- Local Markdown folder
+- Local database/index
+
+## Quick Start
+
+### Prerequisites
+
+1. [Ruff](https://github.com/rufflang/ruff) installed (`ruff --version`)
+2. [Strata](https://github.com/strata) running locally (`http://127.0.0.1:3939`)
+3. A [Fathom](https://fathom.video) account with API access
+
+### Setup
+
+```bash
+# Clone or navigate to the TotalRecall directory
+cd /path/to/totalrecall
+
+# Create your local config (git-ignored)
+cp .totalrecall.local.example .totalrecall.local
+
+# Edit .totalrecall.local and add your Fathom API key:
+#   FATHOM_API_KEY=your-key-here
+
+# Or set it as an environment variable:
+export FATHOM_API_KEY=your-key-here
+```
+
+### Usage
+
+```bash
+# Using the wrapper script (recommended)
+./scripts/totalrecall fathom pull --dry-run --limit 5
+
+# Or directly with Ruff
+ruff run main.ruff -- fathom pull --dry-run --limit 5
+
+# Import recent meetings
+./scripts/totalrecall fathom pull --limit 5
+
+# Import meetings since a date
+./scripts/totalrecall fathom pull --since 2026-05-01
+
+# Run again — duplicates are automatically skipped
+./scripts/totalrecall fathom pull --limit 5
+
+# Force re-import
+./scripts/totalrecall fathom pull --limit 1 --force
+
+# Verbose output
+./scripts/totalrecall fathom pull --dry-run --limit 3 --verbose
+```
+
+## Command Reference
+
+```
+totalrecall fathom pull [options]
+```
+
+### Options
+
+| Option | Description |
+|--------|-------------|
+| `--since YYYY-MM-DD` | Only import meetings after this date |
+| `--limit N` | Maximum meetings to import (default: 25) |
+| `--dry-run` | Preview what would be imported without creating notes |
+| `--force` | Re-import meetings even if previously imported |
+| `--verbose, -v` | Show detailed progress and diagnostics |
+| `--include-summary` | Include meeting summary in the note body |
+| `--include-action-items` | Include action items in the note body |
+| `--tag TAG` | Add an extra tag (repeatable; `udc` and `transcripts` are always added) |
+| `--config PATH` | Path to config file (default: `.totalrecall.local`) |
+| `--help, -h` | Show help message |
+
+### Network Reliability
+
+TotalRecall automatically retries transient HTTP failures when talking to Fathom and Strata:
+
+- Retryable statuses: `408`, `425`, `429`, and `5xx`
+- Retryable transport errors: connection refused/reset, timeout, temporary DNS failures
+- Backoff strategy: exponential from `100ms` up to `2s` max per retry
+- Attempts: up to `3` total attempts per request
+- Tunable via `TOTALRECALL_RETRY_MAX_ATTEMPTS` and `TOTALRECALL_RETRY_BACKOFF_MS`
+
+## Configuration
+
+Configuration is resolved in this order (later overrides earlier):
+
+1. Safe defaults
+2. Config file (`.totalrecall.local` by default, or `--config PATH`)
+3. Environment variables
+
+### Environment Variables
+
+| Variable | Description | Default |
+|----------|-------------|---------|
+| `FATHOM_API_KEY` | Your Fathom API key (required) | — |
+| `STRATA_API_BASE_URL` | Strata API base URL | `http://127.0.0.1:3939` |
+| `STRATA_API_TOKEN` | Optional Strata auth token | — |
+| `TOTALRECALL_CONFIG` | Path to config file | `.totalrecall.local` |
+| `TOTALRECALL_STATE_PATH` | Path to sync state file | `~/.totalrecall-state.json` |
+| `TOTALRECALL_RETRY_MAX_ATTEMPTS` | Retries per request (Fathom + Strata) | `3` |
+| `TOTALRECALL_RETRY_BACKOFF_MS` | Base retry backoff in milliseconds | `100` |
+
+### Config File (`.totalrecall.local`)
+
+```ini
+# Git-ignored local config. Copy from .totalrecall.local.example
+FATHOM_API_KEY=your-fathom-api-key-here
+STRATA_API_BASE_URL=http://127.0.0.1:3939
+# STRATA_API_TOKEN=your-token-here
+# TOTALRECALL_RETRY_MAX_ATTEMPTS=3
+# TOTALRECALL_RETRY_BACKOFF_MS=100
+```
+
+## How Notes Are Created
+
+Each Fathom meeting becomes one Strata note:
+
+- **Title**: The meeting title from Fathom (as `# Title`)
+- **Body**: Transcript text, formatted as markdown with speaker names and timestamps
+- **Tags**: `udc` and `transcripts` (always), plus any extra tags via `--tag`
+- **Metadata**: Embedded as an HTML comment block with source tracking info
+
+### Note Format Example
+
+```markdown
+# Sprint Planning - June 1, 2026
+
+<!-- totalrecall-meta
+source: fathom
+source_id: rec_abc123
+artifact_type: meeting_transcript
+imported_at: imported
+source_url: https://app.fathom.video/meeting/rec_abc123
+fathom_url: https://app.fathom.video/meeting/rec_abc123
+totalrecall_version: 0.1.0
+-->
+
+## Transcript
+
+**Robert** [00:00:03]
+Let's go over the sprint goals for this week...
+
+**Souptik** [00:00:15]
+I think we should prioritize the API work...
+```
+
+## Duplicate Prevention
+
+TotalRecall tracks imports in a local sync state file (`~/.totalrecall-state.json`). Each import is keyed by `source:source_id` (e.g., `fathom:rec_abc123`). Running the same command twice will skip already-imported meetings.
+
+Use `--force` to re-import a meeting (creates a new note; does not update the existing one in v1).
+
+## Architecture
+
+```
+totalrecall/
+├── main.ruff                    # CLI entry point
+├── src/
+│   ├── core/
+│   │   ├── common.ruff          # Shared utilities
+│   │   ├── config.ruff          # Configuration loading
+│   │   ├── artifact.ruff        # Artifact model (provider-agnostic)
+│   │   └── sync_state.ruff      # Import tracking / dedup
+│   ├── providers/
+│   │   └── fathom.ruff          # Fathom API client
+│   └── destinations/
+│       └── strata.ruff           # Strata note creation
+├── tests/                       # Unit tests
+├── scripts/
+│   └── totalrecall              # Shell wrapper
+└── README.md
+```
+
+### Design Philosophy
+
+TotalRecall is built around a **provider → artifact → destination** pipeline:
+
+- **Providers** fetch data from external sources (Fathom, Slack, etc.)
+- **Artifacts** are a normalized internal representation (source-agnostic)
+- **Destinations** write artifacts to target systems (Strata, Markdown folder, etc.)
+
+This makes it easy to add new providers and destinations without changing the core.
+
+## Privacy & Security
+
+- ✅ Everything runs locally — no cloud, no telemetry, no analytics
+- ✅ Transcript content never leaves your machine
+- ✅ No AI APIs are called
+- ✅ API keys are never printed, written into notes, or committed to git
+- ✅ Sync state contains only source IDs and note references — no API keys
+- ✅ `.totalrecall.local` and `.totalrecall-state.json` are git-ignored
+
+## Getting a Fathom API Key
+
+1. Go to [Fathom Settings → Integrations](https://app.fathom.video/settings/account/integrations)
+2. Generate an API key
+3. Add it to `.totalrecall.local` or set `FATHOM_API_KEY` environment variable
+
+## Running Tests
+
+```bash
+# Run all tests
+ruff test
+
+# Run deterministic retry integration checks (status + transport scenarios)
+python3 tests/retry_integration_harness.py
+
+# Run full local end-to-end retry smoke (mock Fathom + mock Strata)
+./scripts/smoke_retry_e2e.sh
+```
+
+## Manual QA Checklist
+
+```bash
+# 1. Confirm API key is available
+echo $FATHOM_API_KEY
+
+# 2. Dry run recent meetings
+./scripts/totalrecall fathom pull --dry-run --limit 5
+
+# 3. Import recent meetings
+./scripts/totalrecall fathom pull --limit 5
+
+# 4. Run again to confirm duplicates are skipped
+./scripts/totalrecall fathom pull --limit 5
+
+# 5. Import from a specific date
+./scripts/totalrecall fathom pull --since 2026-05-01
+
+# 6. Force behavior
+./scripts/totalrecall fathom pull --limit 1 --force
+
+# 7. Verbose diagnostics
+./scripts/totalrecall fathom pull --dry-run --limit 3 --verbose
+```
+
+## Known Limitations (v1)
+
+- No real ISO timestamp in sync state (Ruff has no built-in date formatter)
+- `--force` creates a new note rather than updating the existing one
+- No pagination support for large meeting histories
+- Transcript fetch uses recording ID (may not match for all Fathom API versions)
+- No built-in retry for rate-limited requests
+- Strata must be running for imports to work
+
+## License
+
+MIT

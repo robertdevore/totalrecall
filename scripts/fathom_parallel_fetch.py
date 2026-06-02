@@ -74,6 +74,13 @@ def build_transcript_url(api_base_url: str, recording_id: str) -> str:
 	return f"{base}/recordings/{recording}/transcript"
 
 
+def meeting_recording_id(meeting: dict) -> str:
+	recording_id = str(meeting.get("recording_id", "")).strip()
+	if recording_id:
+		return recording_id
+	return str(meeting.get("id", "")).strip()
+
+
 def fetch_transcript_for_meeting(
 	meeting: dict,
 	api_base_url: str,
@@ -85,6 +92,7 @@ def fetch_transcript_for_meeting(
 	rate_limiter: RateLimiter,
 ) -> tuple[str, bool, object | None]:
 	recording_id = str(meeting.get("id", "")).strip()
+	recording_id = meeting_recording_id(meeting)
 	if not recording_id:
 		return "", False, None
 	if meeting.get("transcript") is not None:

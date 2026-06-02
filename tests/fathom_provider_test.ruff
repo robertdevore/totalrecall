@@ -34,6 +34,20 @@ test "extract_meetings_page_data supports alternate data + pagination shape" {
 	assert_equal(result["next_cursor"], "cursor_3")
 }
 
+test "extract_meetings_page_data supports items shape" {
+	data := {
+		"items": [
+			{"recording_id": 12345, "meeting_title": "Live Shape Meeting"}
+		],
+		"next_cursor": "cursor_items"
+	}
+
+	result := extract_meetings_page_data(data)
+	assert_true(result["ok"])
+	assert_equal(len(result["meetings"]), 1)
+	assert_equal(result["next_cursor"], "cursor_items")
+}
+
 test "extract_meetings_page_data returns error without meetings array" {
 	data := {
 		"unexpected": true
@@ -77,6 +91,22 @@ test "map_meeting_to_artifact supports segmented transcript payloads" {
 
 	assert_true(str_contains(artifact["body"], "**Robert** [00:00:03]"))
 	assert_true(str_contains(artifact["body"], "Hello from a segment."))
+}
+
+test "map_meeting_to_artifact supports recording_id and live response fields" {
+	meeting := {
+		"recording_id": 150967341,
+		"meeting_title": "UDC Sprint Start",
+		"created_at": "2026-06-01T11:38:53Z",
+		"recording_start_time": "2026-06-01T10:59:28Z",
+		"url": "https://fathom.video/calls/692859901"
+	}
+
+	artifact := map_meeting_to_artifact(meeting, {"text": "Transcript C"}, false, false, ["udc", "transcripts"])
+	assert_equal(artifact["source_id"], "150967341")
+	assert_equal(artifact["title"], "UDC Sprint Start")
+	assert_true(str_contains(artifact["body"], "Transcript C"))
+	assert_equal(artifact["metadata"]["source_url"], "https://fathom.video/calls/692859901")
 }
 
 print("All fathom provider helper tests passed!")

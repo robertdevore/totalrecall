@@ -320,6 +320,10 @@ export func extract_meetings_page_data(data) {
 	if type(meetings) != "array" || len(meetings) == 0 {
 		meetings := dict_get_or(data, "data", [])
 	}
+	# Current Fathom API may return under "items"
+	if type(meetings) != "array" || len(meetings) == 0 {
+		meetings := dict_get_or(data, "items", [])
+	}
 
 	if type(meetings) != "array" {
 		return {"ok": false, "error": "No meetings array found in Fathom response", "meetings": [], "next_cursor": ""}
@@ -342,6 +346,26 @@ export func extract_meetings_page_data(data) {
 	}
 
 	return {"ok": true, "error": "", "meetings": meetings, "next_cursor": next_cursor}
+}
+
+func meeting_recording_id(meeting) {
+	recording_id := trim(to_string(dict_get_or(meeting, "recording_id", "")))
+	if recording_id != "" {
+		return recording_id
+	}
+	return trim(to_string(dict_get_or(meeting, "id", "")))
+}
+
+func meeting_title(meeting) {
+	title := trim(to_string(dict_get_or(meeting, "title", "")))
+	if title != "" {
+		return title
+	}
+	title = trim(to_string(dict_get_or(meeting, "meeting_title", "")))
+	if title != "" {
+		return title
+	}
+	return "Untitled Meeting"
 }
 
 # Fetch meetings list from Fathom.
@@ -501,10 +525,13 @@ func format_transcript_markdown(transcript_data) {
 # include_action_items: whether to include action items
 export func map_meeting_to_artifact(meeting, transcript_data, include_summary, include_action_items, base_tags) {
 	# Extract meeting fields
-	id := dict_get_or(meeting, "id", "")
-	title := dict_get_or(meeting, "title", "Untitled Meeting")
+	id := meeting_recording_id(meeting)
+	title := meeting_title(meeting)
 	created_at := dict_get_or(meeting, "created_at", "")
 	recorded_at := dict_get_or(meeting, "recorded_at", "")
+	if trim(to_string(recorded_at)) == "" {
+		recorded_at := dict_get_or(meeting, "recording_start_time", "")
+	}
 
 	# Build body
 	body := ""
@@ -539,9 +566,13 @@ export func map_meeting_to_artifact(meeting, transcript_data, include_summary, i
 	}
 
 	# Build metadata
+	source_url := trim(to_string(dict_get_or(meeting, "url", "")))
+	if source_url == "" && id != "" {
+		source_url = "https://app.fathom.video/meeting/" + id
+	}
 	metadata := {
-		"source_url": "https://app.fathom.video/meeting/" + id,
-		"fathom_url": "https://app.fathom.video/meeting/" + id,
+		"source_url": source_url,
+		"fathom_url": source_url,
 		"recorded_at": recorded_at
 	}
 
@@ -647,8 +678,8 @@ export func pull_meetings(api_key, options) {
 			continue
 		}
 
-		id := dict_get_or(meeting, "id", "")
-		title := dict_get_or(meeting, "title", "Untitled")
+		id := meeting_recording_id(meeting)
+		title := meeting_title(meeting)
 
 		# Step 2: Fetch transcript
 		transcript_data := null

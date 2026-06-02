@@ -22,6 +22,11 @@ if [[ "${#HARNESS_FILES[@]}" -eq 0 ]]; then
 fi
 
 rm -f "$ROOT_DIR"/.coverage "$ROOT_DIR"/.coverage.*
+if ! python3 -c "import coverage" >/dev/null 2>&1; then
+  echo "Missing Python module: coverage"
+  echo "Install it with: python3 -m pip install coverage"
+  exit 1
+fi
 python3 -m coverage erase
 for harness in "${HARNESS_FILES[@]}"; do
   echo "[coverage] $harness"

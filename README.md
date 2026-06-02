@@ -116,6 +116,17 @@ TotalRecall automatically retries transient HTTP failures when talking to Fathom
 - Attempts: up to `3` total attempts per request
 - Tunable via `TOTALRECALL_RETRY_MAX_ATTEMPTS` and `TOTALRECALL_RETRY_BACKOFF_MS`
 
+Endpoint-specific overrides are also available when you need tighter control over individual operations:
+
+- `TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS`
+- `TOTALRECALL_FATHOM_TRANSCRIPT_RETRY_MAX_ATTEMPTS`
+- `TOTALRECALL_STRATA_HEALTH_RETRY_MAX_ATTEMPTS`
+- `TOTALRECALL_STRATA_NOTE_RETRY_MAX_ATTEMPTS`
+- `TOTALRECALL_FATHOM_MEETINGS_TIMEOUT_MS`
+- `TOTALRECALL_FATHOM_TRANSCRIPT_TIMEOUT_MS`
+- `TOTALRECALL_STRATA_HEALTH_TIMEOUT_MS`
+- `TOTALRECALL_STRATA_NOTE_TIMEOUT_MS`
+
 ### Exit Codes
 
 TotalRecall exits with machine-readable status codes:
@@ -166,6 +177,14 @@ Configuration is resolved in this order (later overrides earlier):
 | `TOTALRECALL_STATE_PATH` | Path to sync state file | `~/.totalrecall-state.json` |
 | `TOTALRECALL_RETRY_MAX_ATTEMPTS` | Retries per request (Fathom + Strata) | `3` |
 | `TOTALRECALL_RETRY_BACKOFF_MS` | Base retry backoff in milliseconds | `100` |
+| `TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS` | Retry cap for Fathom meetings list requests | `3` |
+| `TOTALRECALL_FATHOM_TRANSCRIPT_RETRY_MAX_ATTEMPTS` | Retry cap for Fathom transcript requests | `3` |
+| `TOTALRECALL_STRATA_HEALTH_RETRY_MAX_ATTEMPTS` | Retry cap for Strata health checks | `3` |
+| `TOTALRECALL_STRATA_NOTE_RETRY_MAX_ATTEMPTS` | Retry cap for Strata note create/update requests | `3` |
+| `TOTALRECALL_FATHOM_MEETINGS_TIMEOUT_MS` | Timeout for Fathom meetings list requests | `30000` |
+| `TOTALRECALL_FATHOM_TRANSCRIPT_TIMEOUT_MS` | Timeout for Fathom transcript requests | `30000` |
+| `TOTALRECALL_STRATA_HEALTH_TIMEOUT_MS` | Timeout for Strata health checks | `5000` |
+| `TOTALRECALL_STRATA_NOTE_TIMEOUT_MS` | Timeout for Strata note create/update requests | `10000` |
 | `TOTALRECALL_LOG_FORMAT` | Logging format (`text` or `json`) | `text` |
 
 ### Config File (`.totalrecall.local`)
@@ -177,6 +196,14 @@ STRATA_API_BASE_URL=http://127.0.0.1:3939
 # STRATA_API_TOKEN=your-token-here
 # TOTALRECALL_RETRY_MAX_ATTEMPTS=3
 # TOTALRECALL_RETRY_BACKOFF_MS=100
+# TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS=3
+# TOTALRECALL_FATHOM_TRANSCRIPT_RETRY_MAX_ATTEMPTS=3
+# TOTALRECALL_STRATA_HEALTH_RETRY_MAX_ATTEMPTS=3
+# TOTALRECALL_STRATA_NOTE_RETRY_MAX_ATTEMPTS=3
+# TOTALRECALL_FATHOM_MEETINGS_TIMEOUT_MS=30000
+# TOTALRECALL_FATHOM_TRANSCRIPT_TIMEOUT_MS=30000
+# TOTALRECALL_STRATA_HEALTH_TIMEOUT_MS=5000
+# TOTALRECALL_STRATA_NOTE_TIMEOUT_MS=10000
 # TOTALRECALL_LOG_FORMAT=text
 ```
 
@@ -283,6 +310,7 @@ python3 tests/resume_partial_failure_harness.py
 python3 tests/exit_codes_harness.py
 python3 tests/retry_failure_budget_harness.py
 python3 tests/report_json_harness.py
+python3 tests/endpoint_retry_timeout_harness.py
 
 # Run full local end-to-end retry smoke (mock Fathom + mock Strata)
 ./scripts/smoke_retry_e2e.sh

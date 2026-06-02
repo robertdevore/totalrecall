@@ -9,6 +9,8 @@ from src.core.common import is_trueish, is_falseish, dict_get_or, is_retryable_h
 
 STRATA_RETRY_MAX_ATTEMPTS := 3
 STRATA_RETRY_BASE_DELAY_MS := 100
+STRATA_NOTE_TIMEOUT_MS := 10000
+STRATA_HEALTH_TIMEOUT_MS := 5000
 
 export func create_note(strata_api_base_url, strata_api_token, content, tags) {
 	return create_note_with_retry_settings(
@@ -17,7 +19,8 @@ export func create_note(strata_api_base_url, strata_api_token, content, tags) {
 		content,
 		tags,
 		STRATA_RETRY_MAX_ATTEMPTS,
-		STRATA_RETRY_BASE_DELAY_MS
+		STRATA_RETRY_BASE_DELAY_MS,
+		STRATA_NOTE_TIMEOUT_MS
 	)
 }
 
@@ -58,7 +61,7 @@ func is_safe_note_id(note_id) {
 	return true
 }
 
-export func create_note_with_retry_settings(strata_api_base_url, strata_api_token, content, tags, retry_max_attempts, retry_backoff_ms_value) {
+export func create_note_with_retry_settings(strata_api_base_url, strata_api_token, content, tags, retry_max_attempts, retry_backoff_ms_value, timeout_ms_value) {
 	url := strata_api_base_url + "/notes"
 
 	body_dict := {
@@ -80,7 +83,7 @@ export func create_note_with_retry_settings(strata_api_base_url, strata_api_toke
 		"method": "POST",
 		"_headers": headers,
 		"_body": json_body,
-		"timeout": 10.0
+		"timeout": parse_positive_int_or_default(timeout_ms_value, STRATA_NOTE_TIMEOUT_MS) / 1000.0
 	}
 
 	max_attempts := parse_positive_int_or_default(retry_max_attempts, STRATA_RETRY_MAX_ATTEMPTS)
@@ -149,7 +152,7 @@ export func create_note_with_retry_settings(strata_api_base_url, strata_api_toke
 	return {"ok": false, "note_id": "", "error": "Unexpected response from Strata API"}
 }
 
-export func update_note_with_retry_settings(strata_api_base_url, strata_api_token, note_id, content, tags, retry_max_attempts, retry_backoff_ms_value) {
+export func update_note_with_retry_settings(strata_api_base_url, strata_api_token, note_id, content, tags, retry_max_attempts, retry_backoff_ms_value, timeout_ms_value) {
 	if is_falseish(is_safe_note_id(note_id)) {
 		return {"ok": false, "note_id": "", "error": "Invalid existing note ID for update-in-place"}
 	}
@@ -173,7 +176,7 @@ export func update_note_with_retry_settings(strata_api_base_url, strata_api_toke
 		"method": "PUT",
 		"_headers": headers,
 		"_body": json_body,
-		"timeout": 10.0
+		"timeout": parse_positive_int_or_default(timeout_ms_value, STRATA_NOTE_TIMEOUT_MS) / 1000.0
 	}
 
 	max_attempts := parse_positive_int_or_default(retry_max_attempts, STRATA_RETRY_MAX_ATTEMPTS)
@@ -242,11 +245,12 @@ export func check_strata_health(strata_api_base_url, strata_api_token) {
 		strata_api_base_url,
 		strata_api_token,
 		STRATA_RETRY_MAX_ATTEMPTS,
-		STRATA_RETRY_BASE_DELAY_MS
+		STRATA_RETRY_BASE_DELAY_MS,
+		STRATA_HEALTH_TIMEOUT_MS
 	)
 }
 
-export func check_strata_health_with_retry_settings(strata_api_base_url, strata_api_token, retry_max_attempts, retry_backoff_ms_value) {
+export func check_strata_health_with_retry_settings(strata_api_base_url, strata_api_token, retry_max_attempts, retry_backoff_ms_value, timeout_ms_value) {
 	url := strata_api_base_url + "/health"
 
 	headers := {}
@@ -257,7 +261,7 @@ export func check_strata_health_with_retry_settings(strata_api_base_url, strata_
 	request_opts := {
 		"method": "GET",
 		"_headers": headers,
-		"timeout": 5.0
+		"timeout": parse_positive_int_or_default(timeout_ms_value, STRATA_HEALTH_TIMEOUT_MS) / 1000.0
 	}
 
 	max_attempts := parse_positive_int_or_default(retry_max_attempts, STRATA_RETRY_MAX_ATTEMPTS)

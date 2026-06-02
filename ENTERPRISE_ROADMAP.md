@@ -58,7 +58,8 @@ Legend:
 	- Delivered structured JSON log events plus deterministic validation in `tests/structured_logging_harness.py`.
 - [x] [P1] Add machine-readable report output (`--report-json path`) summarizing imported/skipped/failed.
 	- Delivered JSON report artifact generation plus deterministic validation in `tests/report_json_harness.py`.
-- [ ] [P1] Add configurable per-endpoint timeout settings and max retry caps via config/env.
+- [x] [P1] Add configurable per-endpoint timeout settings and max retry caps via config/env.
+	- Delivered Fathom meetings/transcript and Strata health/note retry-cap + timeout overrides with deterministic endpoint-specific coverage in `tests/endpoint_retry_timeout_harness.py`.
 - [ ] [P1] Add jitter to retry backoff to avoid synchronized retries in multi-run environments.
 - [ ] [P1] Add rate-limit aware pacing controls (requests/sec, concurrent transcript fetch workers).
 - [ ] [P1] Add secure secret handling guide + optional keychain integration for API tokens.

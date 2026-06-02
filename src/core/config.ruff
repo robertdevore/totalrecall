@@ -15,6 +15,10 @@ DEFAULT_CONFIG_FILENAME := ".totalrecall.local"
 DEFAULT_FATHOM_API_BASE := "https://api.fathom.ai/external/v1"
 DEFAULT_RETRY_MAX_ATTEMPTS := 3
 DEFAULT_RETRY_BACKOFF_MS := 100
+DEFAULT_FATHOM_MEETINGS_TIMEOUT_MS := 30000
+DEFAULT_FATHOM_TRANSCRIPT_TIMEOUT_MS := 30000
+DEFAULT_STRATA_HEALTH_TIMEOUT_MS := 5000
+DEFAULT_STRATA_NOTE_TIMEOUT_MS := 10000
 
 func resolve_config_file_path(config_path_override) {
 	if config_path_override != "" {
@@ -92,6 +96,14 @@ export func load_config(config_path_override) {
 		"limit": 25,
 		"retry_max_attempts": DEFAULT_RETRY_MAX_ATTEMPTS,
 		"retry_backoff_ms": DEFAULT_RETRY_BACKOFF_MS,
+		"fathom_meetings_retry_max_attempts": "",
+		"fathom_transcript_retry_max_attempts": "",
+		"strata_health_retry_max_attempts": "",
+		"strata_note_retry_max_attempts": "",
+		"fathom_meetings_timeout_ms": DEFAULT_FATHOM_MEETINGS_TIMEOUT_MS,
+		"fathom_transcript_timeout_ms": DEFAULT_FATHOM_TRANSCRIPT_TIMEOUT_MS,
+		"strata_health_timeout_ms": DEFAULT_STRATA_HEALTH_TIMEOUT_MS,
+		"strata_note_timeout_ms": DEFAULT_STRATA_NOTE_TIMEOUT_MS,
 		"log_format": "text",
 		"tags": ["udc", "transcripts"],
 		"include_summary": false,
@@ -129,6 +141,30 @@ export func load_config(config_path_override) {
 	if is_trueish(has_key(file_config, "TOTALRECALL_RETRY_BACKOFF_MS")) {
 		config["retry_backoff_ms"] := trim(to_string(file_config["TOTALRECALL_RETRY_BACKOFF_MS"]))
 	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS")) {
+		config["fathom_meetings_retry_max_attempts"] := trim(to_string(file_config["TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_FATHOM_TRANSCRIPT_RETRY_MAX_ATTEMPTS")) {
+		config["fathom_transcript_retry_max_attempts"] := trim(to_string(file_config["TOTALRECALL_FATHOM_TRANSCRIPT_RETRY_MAX_ATTEMPTS"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_STRATA_HEALTH_RETRY_MAX_ATTEMPTS")) {
+		config["strata_health_retry_max_attempts"] := trim(to_string(file_config["TOTALRECALL_STRATA_HEALTH_RETRY_MAX_ATTEMPTS"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_STRATA_NOTE_RETRY_MAX_ATTEMPTS")) {
+		config["strata_note_retry_max_attempts"] := trim(to_string(file_config["TOTALRECALL_STRATA_NOTE_RETRY_MAX_ATTEMPTS"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_FATHOM_MEETINGS_TIMEOUT_MS")) {
+		config["fathom_meetings_timeout_ms"] := trim(to_string(file_config["TOTALRECALL_FATHOM_MEETINGS_TIMEOUT_MS"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_FATHOM_TRANSCRIPT_TIMEOUT_MS")) {
+		config["fathom_transcript_timeout_ms"] := trim(to_string(file_config["TOTALRECALL_FATHOM_TRANSCRIPT_TIMEOUT_MS"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_STRATA_HEALTH_TIMEOUT_MS")) {
+		config["strata_health_timeout_ms"] := trim(to_string(file_config["TOTALRECALL_STRATA_HEALTH_TIMEOUT_MS"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_STRATA_NOTE_TIMEOUT_MS")) {
+		config["strata_note_timeout_ms"] := trim(to_string(file_config["TOTALRECALL_STRATA_NOTE_TIMEOUT_MS"]))
+	}
 	if is_trueish(has_key(file_config, "TOTALRECALL_LOG_FORMAT")) {
 		config["log_format"] := trim(to_string(file_config["TOTALRECALL_LOG_FORMAT"]))
 	}
@@ -161,6 +197,38 @@ export func load_config(config_path_override) {
 	env_retry_backoff_ms := trim(env("TOTALRECALL_RETRY_BACKOFF_MS"))
 	if env_retry_backoff_ms != "" {
 		config["retry_backoff_ms"] := env_retry_backoff_ms
+	}
+	env_fathom_meetings_retry := trim(env("TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS"))
+	if env_fathom_meetings_retry != "" {
+		config["fathom_meetings_retry_max_attempts"] := env_fathom_meetings_retry
+	}
+	env_fathom_transcript_retry := trim(env("TOTALRECALL_FATHOM_TRANSCRIPT_RETRY_MAX_ATTEMPTS"))
+	if env_fathom_transcript_retry != "" {
+		config["fathom_transcript_retry_max_attempts"] := env_fathom_transcript_retry
+	}
+	env_strata_health_retry := trim(env("TOTALRECALL_STRATA_HEALTH_RETRY_MAX_ATTEMPTS"))
+	if env_strata_health_retry != "" {
+		config["strata_health_retry_max_attempts"] := env_strata_health_retry
+	}
+	env_strata_note_retry := trim(env("TOTALRECALL_STRATA_NOTE_RETRY_MAX_ATTEMPTS"))
+	if env_strata_note_retry != "" {
+		config["strata_note_retry_max_attempts"] := env_strata_note_retry
+	}
+	env_fathom_meetings_timeout := trim(env("TOTALRECALL_FATHOM_MEETINGS_TIMEOUT_MS"))
+	if env_fathom_meetings_timeout != "" {
+		config["fathom_meetings_timeout_ms"] := env_fathom_meetings_timeout
+	}
+	env_fathom_transcript_timeout := trim(env("TOTALRECALL_FATHOM_TRANSCRIPT_TIMEOUT_MS"))
+	if env_fathom_transcript_timeout != "" {
+		config["fathom_transcript_timeout_ms"] := env_fathom_transcript_timeout
+	}
+	env_strata_health_timeout := trim(env("TOTALRECALL_STRATA_HEALTH_TIMEOUT_MS"))
+	if env_strata_health_timeout != "" {
+		config["strata_health_timeout_ms"] := env_strata_health_timeout
+	}
+	env_strata_note_timeout := trim(env("TOTALRECALL_STRATA_NOTE_TIMEOUT_MS"))
+	if env_strata_note_timeout != "" {
+		config["strata_note_timeout_ms"] := env_strata_note_timeout
 	}
 
 	env_log_format := trim(env("TOTALRECALL_LOG_FORMAT"))

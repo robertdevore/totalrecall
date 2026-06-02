@@ -334,6 +334,54 @@ func main() {
 	}
 	config["retry_backoff_ms"] := dict_get_or(retry_backoff_result, "value", 100)
 
+	fathom_meetings_retry_result := parse_positive_int_setting(dict_get_or(config, "fathom_meetings_retry_max_attempts", config["retry_max_attempts"]), config["retry_max_attempts"], "TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS")
+	if is_falseish(dict_get_or(fathom_meetings_retry_result, "ok", false)) {
+		fail_and_exit(dict_get_or(fathom_meetings_retry_result, "error", "Invalid meetings retry attempts value"), EXIT_CONFIG)
+	}
+	config["fathom_meetings_retry_max_attempts"] := dict_get_or(fathom_meetings_retry_result, "value", config["retry_max_attempts"])
+
+	fathom_transcript_retry_result := parse_positive_int_setting(dict_get_or(config, "fathom_transcript_retry_max_attempts", config["retry_max_attempts"]), config["retry_max_attempts"], "TOTALRECALL_FATHOM_TRANSCRIPT_RETRY_MAX_ATTEMPTS")
+	if is_falseish(dict_get_or(fathom_transcript_retry_result, "ok", false)) {
+		fail_and_exit(dict_get_or(fathom_transcript_retry_result, "error", "Invalid transcript retry attempts value"), EXIT_CONFIG)
+	}
+	config["fathom_transcript_retry_max_attempts"] := dict_get_or(fathom_transcript_retry_result, "value", config["retry_max_attempts"])
+
+	strata_health_retry_result := parse_positive_int_setting(dict_get_or(config, "strata_health_retry_max_attempts", config["retry_max_attempts"]), config["retry_max_attempts"], "TOTALRECALL_STRATA_HEALTH_RETRY_MAX_ATTEMPTS")
+	if is_falseish(dict_get_or(strata_health_retry_result, "ok", false)) {
+		fail_and_exit(dict_get_or(strata_health_retry_result, "error", "Invalid health retry attempts value"), EXIT_CONFIG)
+	}
+	config["strata_health_retry_max_attempts"] := dict_get_or(strata_health_retry_result, "value", config["retry_max_attempts"])
+
+	strata_note_retry_result := parse_positive_int_setting(dict_get_or(config, "strata_note_retry_max_attempts", config["retry_max_attempts"]), config["retry_max_attempts"], "TOTALRECALL_STRATA_NOTE_RETRY_MAX_ATTEMPTS")
+	if is_falseish(dict_get_or(strata_note_retry_result, "ok", false)) {
+		fail_and_exit(dict_get_or(strata_note_retry_result, "error", "Invalid note retry attempts value"), EXIT_CONFIG)
+	}
+	config["strata_note_retry_max_attempts"] := dict_get_or(strata_note_retry_result, "value", config["retry_max_attempts"])
+
+	fathom_meetings_timeout_result := parse_positive_int_setting(dict_get_or(config, "fathom_meetings_timeout_ms", 30000), 30000, "TOTALRECALL_FATHOM_MEETINGS_TIMEOUT_MS")
+	if is_falseish(dict_get_or(fathom_meetings_timeout_result, "ok", false)) {
+		fail_and_exit(dict_get_or(fathom_meetings_timeout_result, "error", "Invalid meetings timeout value"), EXIT_CONFIG)
+	}
+	config["fathom_meetings_timeout_ms"] := dict_get_or(fathom_meetings_timeout_result, "value", 30000)
+
+	fathom_transcript_timeout_result := parse_positive_int_setting(dict_get_or(config, "fathom_transcript_timeout_ms", 30000), 30000, "TOTALRECALL_FATHOM_TRANSCRIPT_TIMEOUT_MS")
+	if is_falseish(dict_get_or(fathom_transcript_timeout_result, "ok", false)) {
+		fail_and_exit(dict_get_or(fathom_transcript_timeout_result, "error", "Invalid transcript timeout value"), EXIT_CONFIG)
+	}
+	config["fathom_transcript_timeout_ms"] := dict_get_or(fathom_transcript_timeout_result, "value", 30000)
+
+	strata_health_timeout_result := parse_positive_int_setting(dict_get_or(config, "strata_health_timeout_ms", 5000), 5000, "TOTALRECALL_STRATA_HEALTH_TIMEOUT_MS")
+	if is_falseish(dict_get_or(strata_health_timeout_result, "ok", false)) {
+		fail_and_exit(dict_get_or(strata_health_timeout_result, "error", "Invalid health timeout value"), EXIT_CONFIG)
+	}
+	config["strata_health_timeout_ms"] := dict_get_or(strata_health_timeout_result, "value", 5000)
+
+	strata_note_timeout_result := parse_positive_int_setting(dict_get_or(config, "strata_note_timeout_ms", 10000), 10000, "TOTALRECALL_STRATA_NOTE_TIMEOUT_MS")
+	if is_falseish(dict_get_or(strata_note_timeout_result, "ok", false)) {
+		fail_and_exit(dict_get_or(strata_note_timeout_result, "error", "Invalid note timeout value"), EXIT_CONFIG)
+	}
+	config["strata_note_timeout_ms"] := dict_get_or(strata_note_timeout_result, "value", 10000)
+
 	log_format := normalize_log_format(dict_get_or(config, "log_format", "text"))
 	if log_format == "" {
 		fail_and_exit("Invalid TOTALRECALL_LOG_FORMAT value. Use text or json.", EXIT_CONFIG)
@@ -442,8 +490,9 @@ func main() {
 		health := check_strata_health_with_retry_settings(
 			config["strata_api_base_url"],
 			config["strata_api_token"],
-			config["retry_max_attempts"],
-			config["retry_backoff_ms"]
+			config["strata_health_retry_max_attempts"],
+			config["retry_backoff_ms"],
+			config["strata_health_timeout_ms"]
 		)
 		if is_falseish(dict_get_or(health, "ok", false)) {
 			err := dict_get_or(health, "error", "Strata not reachable")
@@ -478,7 +527,11 @@ func main() {
 		"tags": config["tags"],
 		"fathom_api_base": config["fathom_api_base"],
 		"retry_max_attempts": config["retry_max_attempts"],
-		"retry_backoff_ms": config["retry_backoff_ms"]
+		"retry_backoff_ms": config["retry_backoff_ms"],
+		"fathom_meetings_retry_max_attempts": config["fathom_meetings_retry_max_attempts"],
+		"fathom_transcript_retry_max_attempts": config["fathom_transcript_retry_max_attempts"],
+		"fathom_meetings_timeout_ms": config["fathom_meetings_timeout_ms"],
+		"fathom_transcript_timeout_ms": config["fathom_transcript_timeout_ms"]
 	}
 
 	# Step 1: Pull meetings from Fathom
@@ -638,8 +691,9 @@ func main() {
 				existing_note_id,
 				content,
 				tags,
-				config["retry_max_attempts"],
-				config["retry_backoff_ms"]
+				config["strata_note_retry_max_attempts"],
+				config["retry_backoff_ms"],
+				config["strata_note_timeout_ms"]
 			)
 		} else {
 			note_result := create_note_with_retry_settings(
@@ -647,8 +701,9 @@ func main() {
 				config["strata_api_token"],
 				content,
 				tags,
-				config["retry_max_attempts"],
-				config["retry_backoff_ms"]
+				config["strata_note_retry_max_attempts"],
+				config["retry_backoff_ms"],
+				config["strata_note_timeout_ms"]
 			)
 		}
 

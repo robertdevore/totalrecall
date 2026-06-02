@@ -11,7 +11,8 @@ test "update_note_with_retry_settings rejects unsafe note ids" {
 		"# test",
 		["udc"],
 		1,
-		1
+		1,
+		10000
 	)
 
 	assert_false(result["ok"])

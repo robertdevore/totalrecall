@@ -79,7 +79,11 @@ class _UpsertHandler(BaseHTTPRequestHandler):
 		_ = self.rfile.read(length) if length > 0 else b""
 
 		if path_only == "/notes":
-			self._json(201, {"note": {"id": "note_existing"}})
+			state = self.server.state  # type: ignore[attr-defined]
+			note_id = "note_existing"
+			if state.get("recreate_mode") is True:
+				note_id = "note_recreated"
+			self._json(201, {"note": {"id": note_id}})
 			return
 
 		self._json(404, {"error": "not found"})
@@ -98,9 +102,9 @@ class _UpsertHandler(BaseHTTPRequestHandler):
 
 
 class UpsertServer:
-	def __init__(self, port: int):
+	def __init__(self, port: int, recreate_mode: bool = False):
 		self._server = ThreadingHTTPServer(("127.0.0.1", port), _UpsertHandler)
-		self._server.state = {"counts": {}}  # type: ignore[attr-defined]
+		self._server.state = {"counts": {}, "recreate_mode": recreate_mode}  # type: ignore[attr-defined]
 		self._thread = threading.Thread(target=self._server.serve_forever, daemon=True)
 
 	def start(self) -> None:
@@ -190,7 +194,45 @@ def main() -> int:
 		if int(counts.get("/notes/note_existing", 0)) != 1:
 			raise AssertionError(f"Expected exactly one PUT /notes/note_existing call on force run. Counts={counts}")
 
-		print("[PASS] --force update-in-place scenario")
+	with tempfile.TemporaryDirectory(prefix="totalrecall-upsert-recreate-") as tmp:
+		tmp_path = Path(tmp)
+		config_path = tmp_path / ".totalrecall.local"
+		state_path = tmp_path / "state.json"
+		port = find_free_port()
+
+		write_config(config_path, state_path, port)
+
+		server = UpsertServer(port=port, recreate_mode=True)
+		server.start()
+		try:
+			first = run_totalrecall(config_path, ruff_bin, force=False)
+			state = json.loads(state_path.read_text(encoding="utf-8"))
+			state["imports"]["fathom:rec_upsert_1"]["note_id"] = "note_missing"
+			state_path.write_text(json.dumps(state), encoding="utf-8")
+			second = run_totalrecall(config_path, ruff_bin, force=True)
+		finally:
+			server.stop()
+
+		if first.returncode != 0:
+			raise AssertionError(f"Initial recreate import run failed.\nSTDOUT:\n{first.stdout}\nSTDERR:\n{first.stderr}")
+		if second.returncode != 0:
+			raise AssertionError(f"Recreate force run failed.\nSTDOUT:\n{second.stdout}\nSTDERR:\n{second.stderr}")
+
+		assert_contains(second.stdout, "Imported: 1", "forced recreate output")
+		assert_contains(second.stdout, "Updated in place: 0", "forced recreate output")
+
+		updated_state = json.loads(state_path.read_text(encoding="utf-8"))
+		note_id = updated_state["imports"]["fathom:rec_upsert_1"]["note_id"]
+		if note_id != "note_recreated":
+			raise AssertionError(f"Expected recreated note ID to be persisted. State={updated_state}")
+
+		counts = server.counts
+		if int(counts.get("/notes/note_missing", 0)) != 1:
+			raise AssertionError(f"Expected one failed PUT against stale note id. Counts={counts}")
+		if int(counts.get("/notes", 0)) != 2:
+			raise AssertionError(f"Expected two POST /notes calls across initial + recreate runs. Counts={counts}")
+
+		print("[PASS] --force update-in-place and stale-reference recreate scenarios")
 		return 0
 
 

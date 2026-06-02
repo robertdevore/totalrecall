@@ -1183,6 +1183,17 @@ func write_artifact_to_destination(config, destination_id, artifact, existing_no
 	return {"ok": false, "note_id": "", "error": "Unsupported destination: " + destination_id}
 }
 
+func should_recreate_missing_destination_reference(destination_id, note_result) {
+	if destination_id != "strata" {
+		return false
+	}
+	err := lower(trim(to_string(dict_get_or(note_result, "error", ""))))
+	if err == "" {
+		return false
+	}
+	return str_contains(err, "http 404")
+}
+
 func run_diagnostics_command(config, cli_args, command_name) {
 	normalized := normalize_runtime_config(command_name, config, cli_args, false)
 	output_config := dict_get_or(normalized, "config", config)
@@ -1901,15 +1912,23 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 		artifact["metadata"] := artifact_metadata
 
 		note_result := {}
+		recreated_missing_reference := false
 		if already_imported && force && existing_note_id != "" {
 			note_result := write_artifact_to_destination(config, destination_id, artifact, existing_note_id, true)
+			if is_falseish(dict_get_or(note_result, "ok", false)) && should_recreate_missing_destination_reference(destination_id, note_result) {
+				if verbose {
+					println("Existing destination reference is stale; creating a replacement note and repairing sync state.")
+				}
+				note_result := write_artifact_to_destination(config, destination_id, artifact, "", false)
+				recreated_missing_reference := true
+			}
 		} else {
 			note_result := write_artifact_to_destination(config, destination_id, artifact, "", false)
 		}
 
 		if is_trueish(dict_get_or(note_result, "ok", false)) {
 			note_id := dict_get_or(note_result, "note_id", "unknown")
-			if already_imported && force && existing_note_id != "" {
+			if already_imported && force && existing_note_id != "" && is_falseish(recreated_missing_reference) {
 				updated := updated + 1
 			} else {
 				imported := imported + 1
@@ -1928,7 +1947,18 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 				emit_structured_log(config, "state_checkpoint", source_id, "Failed to checkpoint state", time() - write_start_ms)
 				command_fail_and_exit(config, command_name, "Failed to save sync state to " + dict_get_or(config, "state_path", ""), EXIT_WRITE, {})
 			}
-			if already_imported && force && existing_note_id != "" {
+			if recreated_missing_reference {
+				emit_structured_log(config, "artifact_upsert", source_id, "Missing destination reference repaired with new note", 0)
+				require_audit_event(config, "artifact_recreated", {
+					"run_id": dict_get_or(config, "run_id", ""),
+					"provider": provider_id,
+					"destination": destination_id,
+					"source_id": source_id,
+					"title": title,
+					"note_id": note_id,
+					"replaced_note_id": existing_note_id
+				})
+			} else if already_imported && force && existing_note_id != "" {
 				emit_structured_log(config, "artifact_upsert", source_id, "Artifact updated in place", 0)
 				require_audit_event(config, "artifact_updated", {
 					"run_id": dict_get_or(config, "run_id", ""),

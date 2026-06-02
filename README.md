@@ -113,8 +113,9 @@ TotalRecall automatically retries transient HTTP failures when talking to Fathom
 - Retryable statuses: `408`, `425`, `429`, and `5xx`
 - Retryable transport errors: connection refused/reset, timeout, temporary DNS failures
 - Backoff strategy: exponential from `100ms` up to `2s` max per retry
+- Jitter: up to `25ms` added per retry by default to de-synchronize concurrent runs
 - Attempts: up to `3` total attempts per request
-- Tunable via `TOTALRECALL_RETRY_MAX_ATTEMPTS` and `TOTALRECALL_RETRY_BACKOFF_MS`
+- Tunable via `TOTALRECALL_RETRY_MAX_ATTEMPTS`, `TOTALRECALL_RETRY_BACKOFF_MS`, and `TOTALRECALL_RETRY_JITTER_MS`
 
 Endpoint-specific overrides are also available when you need tighter control over individual operations:
 
@@ -177,6 +178,7 @@ Configuration is resolved in this order (later overrides earlier):
 | `TOTALRECALL_STATE_PATH` | Path to sync state file | `~/.totalrecall-state.json` |
 | `TOTALRECALL_RETRY_MAX_ATTEMPTS` | Retries per request (Fathom + Strata) | `3` |
 | `TOTALRECALL_RETRY_BACKOFF_MS` | Base retry backoff in milliseconds | `100` |
+| `TOTALRECALL_RETRY_JITTER_MS` | Additional retry jitter window in milliseconds | `25` |
 | `TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS` | Retry cap for Fathom meetings list requests | `3` |
 | `TOTALRECALL_FATHOM_TRANSCRIPT_RETRY_MAX_ATTEMPTS` | Retry cap for Fathom transcript requests | `3` |
 | `TOTALRECALL_STRATA_HEALTH_RETRY_MAX_ATTEMPTS` | Retry cap for Strata health checks | `3` |
@@ -196,6 +198,7 @@ STRATA_API_BASE_URL=http://127.0.0.1:3939
 # STRATA_API_TOKEN=your-token-here
 # TOTALRECALL_RETRY_MAX_ATTEMPTS=3
 # TOTALRECALL_RETRY_BACKOFF_MS=100
+# TOTALRECALL_RETRY_JITTER_MS=25
 # TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS=3
 # TOTALRECALL_FATHOM_TRANSCRIPT_RETRY_MAX_ATTEMPTS=3
 # TOTALRECALL_STRATA_HEALTH_RETRY_MAX_ATTEMPTS=3

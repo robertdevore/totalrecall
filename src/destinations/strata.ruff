@@ -5,7 +5,7 @@
 # Note format: Pure Markdown (no frontmatter), title from first # Heading
 # Tags: JSON array in request body
 
-from src.core.common import is_trueish, is_falseish, dict_get_or, is_retryable_http_status, is_retryable_http_error, retry_backoff_ms
+from src.core.common import is_trueish, is_falseish, dict_get_or, is_retryable_http_status, is_retryable_http_error, retry_backoff_ms_with_jitter
 
 STRATA_RETRY_MAX_ATTEMPTS := 3
 STRATA_RETRY_BASE_DELAY_MS := 100
@@ -20,7 +20,8 @@ export func create_note(strata_api_base_url, strata_api_token, content, tags) {
 		tags,
 		STRATA_RETRY_MAX_ATTEMPTS,
 		STRATA_RETRY_BASE_DELAY_MS,
-		STRATA_NOTE_TIMEOUT_MS
+		STRATA_NOTE_TIMEOUT_MS,
+		0
 	)
 }
 
@@ -61,7 +62,7 @@ func is_safe_note_id(note_id) {
 	return true
 }
 
-export func create_note_with_retry_settings(strata_api_base_url, strata_api_token, content, tags, retry_max_attempts, retry_backoff_ms_value, timeout_ms_value) {
+export func create_note_with_retry_settings(strata_api_base_url, strata_api_token, content, tags, retry_max_attempts, retry_backoff_ms_value, timeout_ms_value, jitter_ms_value) {
 	url := strata_api_base_url + "/notes"
 
 	body_dict := {
@@ -88,6 +89,7 @@ export func create_note_with_retry_settings(strata_api_base_url, strata_api_toke
 
 	max_attempts := parse_positive_int_or_default(retry_max_attempts, STRATA_RETRY_MAX_ATTEMPTS)
 	base_delay_ms := parse_positive_int_or_default(retry_backoff_ms_value, STRATA_RETRY_BASE_DELAY_MS)
+	jitter_ms := parse_positive_int_or_default(jitter_ms_value, 0)
 
 	attempt_number := 1
 	while attempt_number <= max_attempts {
@@ -101,7 +103,7 @@ export func create_note_with_retry_settings(strata_api_base_url, strata_api_toke
 				if status < 200 || status >= 300 {
 					preview := substring(body_text, 0, 300)
 					if is_trueish(is_retryable_http_status(status)) && attempt_number < max_attempts {
-						sleep(retry_backoff_ms(base_delay_ms, attempt_number))
+						sleep(retry_backoff_ms_with_jitter(base_delay_ms, attempt_number, jitter_ms))
 						attempt_number := attempt_number + 1
 						continue
 					}
@@ -137,7 +139,7 @@ export func create_note_with_retry_settings(strata_api_base_url, strata_api_toke
 			case Err(err_val): {
 				err_text := to_string(err_val)
 				if is_trueish(is_retryable_http_error(err_text)) && attempt_number < max_attempts {
-					sleep(retry_backoff_ms(base_delay_ms, attempt_number))
+					sleep(retry_backoff_ms_with_jitter(base_delay_ms, attempt_number, jitter_ms))
 					attempt_number := attempt_number + 1
 					continue
 				}
@@ -152,7 +154,7 @@ export func create_note_with_retry_settings(strata_api_base_url, strata_api_toke
 	return {"ok": false, "note_id": "", "error": "Unexpected response from Strata API"}
 }
 
-export func update_note_with_retry_settings(strata_api_base_url, strata_api_token, note_id, content, tags, retry_max_attempts, retry_backoff_ms_value, timeout_ms_value) {
+export func update_note_with_retry_settings(strata_api_base_url, strata_api_token, note_id, content, tags, retry_max_attempts, retry_backoff_ms_value, timeout_ms_value, jitter_ms_value) {
 	if is_falseish(is_safe_note_id(note_id)) {
 		return {"ok": false, "note_id": "", "error": "Invalid existing note ID for update-in-place"}
 	}
@@ -181,6 +183,7 @@ export func update_note_with_retry_settings(strata_api_base_url, strata_api_toke
 
 	max_attempts := parse_positive_int_or_default(retry_max_attempts, STRATA_RETRY_MAX_ATTEMPTS)
 	base_delay_ms := parse_positive_int_or_default(retry_backoff_ms_value, STRATA_RETRY_BASE_DELAY_MS)
+	jitter_ms := parse_positive_int_or_default(jitter_ms_value, 0)
 
 	attempt_number := 1
 	while attempt_number <= max_attempts {
@@ -194,7 +197,7 @@ export func update_note_with_retry_settings(strata_api_base_url, strata_api_toke
 				if status < 200 || status >= 300 {
 					preview := substring(body_text, 0, 300)
 					if is_trueish(is_retryable_http_status(status)) && attempt_number < max_attempts {
-						sleep(retry_backoff_ms(base_delay_ms, attempt_number))
+						sleep(retry_backoff_ms_with_jitter(base_delay_ms, attempt_number, jitter_ms))
 						attempt_number := attempt_number + 1
 						continue
 					}
@@ -225,7 +228,7 @@ export func update_note_with_retry_settings(strata_api_base_url, strata_api_toke
 			case Err(err_val): {
 				err_text := to_string(err_val)
 				if is_trueish(is_retryable_http_error(err_text)) && attempt_number < max_attempts {
-					sleep(retry_backoff_ms(base_delay_ms, attempt_number))
+					sleep(retry_backoff_ms_with_jitter(base_delay_ms, attempt_number, jitter_ms))
 					attempt_number := attempt_number + 1
 					continue
 				}
@@ -246,11 +249,12 @@ export func check_strata_health(strata_api_base_url, strata_api_token) {
 		strata_api_token,
 		STRATA_RETRY_MAX_ATTEMPTS,
 		STRATA_RETRY_BASE_DELAY_MS,
-		STRATA_HEALTH_TIMEOUT_MS
+		STRATA_HEALTH_TIMEOUT_MS,
+		0
 	)
 }
 
-export func check_strata_health_with_retry_settings(strata_api_base_url, strata_api_token, retry_max_attempts, retry_backoff_ms_value, timeout_ms_value) {
+export func check_strata_health_with_retry_settings(strata_api_base_url, strata_api_token, retry_max_attempts, retry_backoff_ms_value, timeout_ms_value, jitter_ms_value) {
 	url := strata_api_base_url + "/health"
 
 	headers := {}
@@ -266,6 +270,7 @@ export func check_strata_health_with_retry_settings(strata_api_base_url, strata_
 
 	max_attempts := parse_positive_int_or_default(retry_max_attempts, STRATA_RETRY_MAX_ATTEMPTS)
 	base_delay_ms := parse_positive_int_or_default(retry_backoff_ms_value, STRATA_RETRY_BASE_DELAY_MS)
+	jitter_ms := parse_positive_int_or_default(jitter_ms_value, 0)
 
 	attempt_number := 1
 	while attempt_number <= max_attempts {
@@ -279,7 +284,7 @@ export func check_strata_health_with_retry_settings(strata_api_base_url, strata_
 				}
 
 				if is_trueish(is_retryable_http_status(status)) && attempt_number < max_attempts {
-					sleep(retry_backoff_ms(base_delay_ms, attempt_number))
+					sleep(retry_backoff_ms_with_jitter(base_delay_ms, attempt_number, jitter_ms))
 					attempt_number := attempt_number + 1
 					continue
 				}
@@ -289,7 +294,7 @@ export func check_strata_health_with_retry_settings(strata_api_base_url, strata_
 			case Err(err_val): {
 				err_text := to_string(err_val)
 				if is_trueish(is_retryable_http_error(err_text)) && attempt_number < max_attempts {
-					sleep(retry_backoff_ms(base_delay_ms, attempt_number))
+					sleep(retry_backoff_ms_with_jitter(base_delay_ms, attempt_number, jitter_ms))
 					attempt_number := attempt_number + 1
 					continue
 				}

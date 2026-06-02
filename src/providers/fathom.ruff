@@ -7,7 +7,7 @@
 # Base URL: https://api.fathom.ai/external/v1
 # Auth: X-Api-Key header
 
-from src.core.common import is_trueish, is_falseish, dict_get_or, is_retryable_http_status, is_retryable_http_error, retry_backoff_ms
+from src.core.common import is_trueish, is_falseish, dict_get_or, is_retryable_http_status, is_retryable_http_error, retry_backoff_ms_with_jitter
 from src.core.artifact import new_artifact
 
 FATHOM_API_BASE := "https://api.fathom.ai/external/v1"
@@ -46,7 +46,7 @@ func url_encode_component(raw_value) {
 	return out
 }
 
-func fathom_api_request(api_base_url, api_key, method, path, query_params, body, max_attempts, base_delay_ms, timeout_ms) {
+func fathom_api_request(api_base_url, api_key, method, path, query_params, body, max_attempts, base_delay_ms, timeout_ms, jitter_ms) {
 	url := api_base_url + path
 
 	if type(query_params) == "dict" {
@@ -95,7 +95,7 @@ func fathom_api_request(api_base_url, api_key, method, path, query_params, body,
 				if status < 200 || status >= 300 {
 					preview := substring(body_text, 0, 300)
 					if is_trueish(is_retryable_http_status(status)) && attempt_number < max_attempts {
-						sleep(retry_backoff_ms(base_delay_ms, attempt_number))
+						sleep(retry_backoff_ms_with_jitter(base_delay_ms, attempt_number, jitter_ms))
 						attempt_number := attempt_number + 1
 						continue
 					}
@@ -118,7 +118,7 @@ func fathom_api_request(api_base_url, api_key, method, path, query_params, body,
 			case Err(err_val): {
 				err_text := to_string(err_val)
 				if is_trueish(is_retryable_http_error(err_text)) && attempt_number < max_attempts {
-					sleep(retry_backoff_ms(base_delay_ms, attempt_number))
+					sleep(retry_backoff_ms_with_jitter(base_delay_ms, attempt_number, jitter_ms))
 					attempt_number := attempt_number + 1
 					continue
 				}
@@ -203,6 +203,7 @@ export func fetch_meetings(api_key, api_base_url, options) {
 		FATHOM_RETRY_MAX_ATTEMPTS
 	)
 	base_delay_ms := dict_get_or(options, "retry_backoff_ms", FATHOM_RETRY_BASE_DELAY_MS)
+	jitter_ms := parse_positive_int_or_default(dict_get_or(options, "retry_jitter_ms", 0), 0)
 	timeout_ms := parse_positive_int_or_default(
 		dict_get_or(options, "fathom_meetings_timeout_ms", FATHOM_MEETINGS_TIMEOUT_MS),
 		FATHOM_MEETINGS_TIMEOUT_MS
@@ -230,7 +231,7 @@ export func fetch_meetings(api_key, api_base_url, options) {
 			query_params["cursor"] := cursor
 		}
 
-		result := fathom_api_request(api_base_url, api_key, "GET", "/meetings", query_params, "", max_attempts, base_delay_ms, timeout_ms)
+		result := fathom_api_request(api_base_url, api_key, "GET", "/meetings", query_params, "", max_attempts, base_delay_ms, timeout_ms, jitter_ms)
 		if is_falseish(dict_get_or(result, "ok", false)) {
 			return result
 		}
@@ -282,13 +283,14 @@ export func fetch_transcript(api_key, api_base_url, recording_id, options) {
 		FATHOM_RETRY_MAX_ATTEMPTS
 	)
 	base_delay_ms := dict_get_or(options, "retry_backoff_ms", FATHOM_RETRY_BASE_DELAY_MS)
+	jitter_ms := parse_positive_int_or_default(dict_get_or(options, "retry_jitter_ms", 0), 0)
 	timeout_ms := parse_positive_int_or_default(
 		dict_get_or(options, "fathom_transcript_timeout_ms", FATHOM_TRANSCRIPT_TIMEOUT_MS),
 		FATHOM_TRANSCRIPT_TIMEOUT_MS
 	)
 
 	path := "/recordings/" + recording_id + "/transcript"
-	result := fathom_api_request(api_base_url, api_key, "GET", path, {}, "", max_attempts, base_delay_ms, timeout_ms)
+	result := fathom_api_request(api_base_url, api_key, "GET", path, {}, "", max_attempts, base_delay_ms, timeout_ms, jitter_ms)
 	return result
 }
 

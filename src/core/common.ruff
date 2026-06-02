@@ -92,6 +92,22 @@ export func retry_backoff_ms(base_delay_ms, attempt_number) {
 	return delay
 }
 
+export func retry_backoff_ms_with_jitter(base_delay_ms, attempt_number, jitter_ms) {
+	delay := retry_backoff_ms(base_delay_ms, attempt_number)
+	jitter_window := jitter_ms
+	if jitter_window <= 0 {
+		return delay
+	}
+
+	# Use wall-clock variability to de-synchronize concurrent retries across runs.
+	jitter := time() % (jitter_window + 1)
+	total_delay := delay + jitter
+	if total_delay > 2000 {
+		return 2000
+	}
+	return total_delay
+}
+
 func is_leap_year(year) {
 	if year % 400 == 0 {
 		return true

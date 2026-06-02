@@ -334,6 +334,12 @@ func main() {
 	}
 	config["retry_backoff_ms"] := dict_get_or(retry_backoff_result, "value", 100)
 
+	retry_jitter_result := parse_positive_int_setting(dict_get_or(config, "retry_jitter_ms", 25), 25, "TOTALRECALL_RETRY_JITTER_MS")
+	if is_falseish(dict_get_or(retry_jitter_result, "ok", false)) {
+		fail_and_exit(dict_get_or(retry_jitter_result, "error", "Invalid retry jitter value"), EXIT_CONFIG)
+	}
+	config["retry_jitter_ms"] := dict_get_or(retry_jitter_result, "value", 25)
+
 	fathom_meetings_retry_result := parse_positive_int_setting(dict_get_or(config, "fathom_meetings_retry_max_attempts", config["retry_max_attempts"]), config["retry_max_attempts"], "TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS")
 	if is_falseish(dict_get_or(fathom_meetings_retry_result, "ok", false)) {
 		fail_and_exit(dict_get_or(fathom_meetings_retry_result, "error", "Invalid meetings retry attempts value"), EXIT_CONFIG)
@@ -492,7 +498,8 @@ func main() {
 			config["strata_api_token"],
 			config["strata_health_retry_max_attempts"],
 			config["retry_backoff_ms"],
-			config["strata_health_timeout_ms"]
+			config["strata_health_timeout_ms"],
+			config["retry_jitter_ms"]
 		)
 		if is_falseish(dict_get_or(health, "ok", false)) {
 			err := dict_get_or(health, "error", "Strata not reachable")
@@ -528,6 +535,7 @@ func main() {
 		"fathom_api_base": config["fathom_api_base"],
 		"retry_max_attempts": config["retry_max_attempts"],
 		"retry_backoff_ms": config["retry_backoff_ms"],
+		"retry_jitter_ms": config["retry_jitter_ms"],
 		"fathom_meetings_retry_max_attempts": config["fathom_meetings_retry_max_attempts"],
 		"fathom_transcript_retry_max_attempts": config["fathom_transcript_retry_max_attempts"],
 		"fathom_meetings_timeout_ms": config["fathom_meetings_timeout_ms"],
@@ -693,7 +701,8 @@ func main() {
 				tags,
 				config["strata_note_retry_max_attempts"],
 				config["retry_backoff_ms"],
-				config["strata_note_timeout_ms"]
+				config["strata_note_timeout_ms"],
+				config["retry_jitter_ms"]
 			)
 		} else {
 			note_result := create_note_with_retry_settings(
@@ -703,7 +712,8 @@ func main() {
 				tags,
 				config["strata_note_retry_max_attempts"],
 				config["retry_backoff_ms"],
-				config["strata_note_timeout_ms"]
+				config["strata_note_timeout_ms"],
+				config["retry_jitter_ms"]
 			)
 		}
 

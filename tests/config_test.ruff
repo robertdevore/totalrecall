@@ -43,6 +43,7 @@ test "load_config includes log_format key with safe default" {
 
 test "load_config includes per-endpoint retry and timeout defaults" {
 	config := load_config("")
+	assert_equal(dict_get_or(config, "retry_jitter_ms", 0), 25)
 	assert_equal(dict_get_or(config, "fathom_meetings_retry_max_attempts", "missing"), "")
 	assert_equal(dict_get_or(config, "fathom_transcript_retry_max_attempts", "missing"), "")
 	assert_equal(dict_get_or(config, "strata_health_retry_max_attempts", "missing"), "")

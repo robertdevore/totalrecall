@@ -60,7 +60,8 @@ Legend:
 	- Delivered JSON report artifact generation plus deterministic validation in `tests/report_json_harness.py`.
 - [x] [P1] Add configurable per-endpoint timeout settings and max retry caps via config/env.
 	- Delivered Fathom meetings/transcript and Strata health/note retry-cap + timeout overrides with deterministic endpoint-specific coverage in `tests/endpoint_retry_timeout_harness.py`.
-- [ ] [P1] Add jitter to retry backoff to avoid synchronized retries in multi-run environments.
+- [x] [P1] Add jitter to retry backoff to avoid synchronized retries in multi-run environments.
+	- Delivered configurable retry jitter with focused helper coverage and regression validation through the existing retry harnesses.
 - [ ] [P1] Add rate-limit aware pacing controls (requests/sec, concurrent transcript fetch workers).
 - [ ] [P1] Add secure secret handling guide + optional keychain integration for API tokens.
 - [ ] [P1] Add optional encrypted-at-rest state file mode for regulated environments.

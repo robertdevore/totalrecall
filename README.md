@@ -101,6 +101,7 @@ totalrecall fathom pull [options]
 | `--include-summary` | Include meeting summary in the note body |
 | `--include-action-items` | Include action items in the note body |
 | `--tag TAG` | Add an extra tag (repeatable; `udc` and `transcripts` are always added) |
+| `--log-format FORMAT` | Logging format: `text` (default) or `json` |
 | `--config PATH` | Path to config file (default: `.totalrecall.local`) |
 | `--help, -h` | Show help message |
 
@@ -125,6 +126,17 @@ TotalRecall exits with machine-readable status codes:
 - `4`: parse/response-shape error
 - `5`: write/state persistence error
 
+### Structured Logging
+
+Use `--log-format json` (or `TOTALRECALL_LOG_FORMAT=json`) to emit structured log events.
+
+Each event includes:
+
+- `run_id`
+- `source_id` (empty for run-level events)
+- `step`
+- `duration_ms`
+
 ## Configuration
 
 Configuration is resolved in this order (later overrides earlier):
@@ -144,6 +156,7 @@ Configuration is resolved in this order (later overrides earlier):
 | `TOTALRECALL_STATE_PATH` | Path to sync state file | `~/.totalrecall-state.json` |
 | `TOTALRECALL_RETRY_MAX_ATTEMPTS` | Retries per request (Fathom + Strata) | `3` |
 | `TOTALRECALL_RETRY_BACKOFF_MS` | Base retry backoff in milliseconds | `100` |
+| `TOTALRECALL_LOG_FORMAT` | Logging format (`text` or `json`) | `text` |
 
 ### Config File (`.totalrecall.local`)
 
@@ -154,6 +167,7 @@ STRATA_API_BASE_URL=http://127.0.0.1:3939
 # STRATA_API_TOKEN=your-token-here
 # TOTALRECALL_RETRY_MAX_ATTEMPTS=3
 # TOTALRECALL_RETRY_BACKOFF_MS=100
+# TOTALRECALL_LOG_FORMAT=text
 ```
 
 ## How Notes Are Created

@@ -36,4 +36,9 @@ test "validate_config passes when API key present" {
 	assert_equal(err, "")
 }
 
+test "load_config includes log_format key with safe default" {
+	config := load_config("")
+	assert_equal(dict_get_or(config, "log_format", ""), "text")
+}
+
 print("All config tests passed!")

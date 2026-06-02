@@ -54,7 +54,8 @@ Legend:
 
 ## P1: Operability, Security, and Enterprise Controls
 
-- [ ] [P1] Add structured logging mode (`--log-format json`) with run_id, source_id, step, duration_ms.
+- [x] [P1] Add structured logging mode (`--log-format json`) with run_id, source_id, step, duration_ms.
+	- Delivered structured JSON log events plus deterministic validation in `tests/structured_logging_harness.py`.
 - [ ] [P1] Add machine-readable report output (`--report-json path`) summarizing imported/skipped/failed.
 - [ ] [P1] Add configurable per-endpoint timeout settings and max retry caps via config/env.
 - [ ] [P1] Add jitter to retry backoff to avoid synchronized retries in multi-run environments.

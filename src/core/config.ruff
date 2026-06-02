@@ -92,6 +92,7 @@ export func load_config(config_path_override) {
 		"limit": 25,
 		"retry_max_attempts": DEFAULT_RETRY_MAX_ATTEMPTS,
 		"retry_backoff_ms": DEFAULT_RETRY_BACKOFF_MS,
+		"log_format": "text",
 		"tags": ["udc", "transcripts"],
 		"include_summary": false,
 		"include_action_items": false,
@@ -128,6 +129,9 @@ export func load_config(config_path_override) {
 	if is_trueish(has_key(file_config, "TOTALRECALL_RETRY_BACKOFF_MS")) {
 		config["retry_backoff_ms"] := trim(to_string(file_config["TOTALRECALL_RETRY_BACKOFF_MS"]))
 	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_LOG_FORMAT")) {
+		config["log_format"] := trim(to_string(file_config["TOTALRECALL_LOG_FORMAT"]))
+	}
 
 	env_api_key := trim(env("FATHOM_API_KEY"))
 	if env_api_key != "" {
@@ -157,6 +161,11 @@ export func load_config(config_path_override) {
 	env_retry_backoff_ms := trim(env("TOTALRECALL_RETRY_BACKOFF_MS"))
 	if env_retry_backoff_ms != "" {
 		config["retry_backoff_ms"] := env_retry_backoff_ms
+	}
+
+	env_log_format := trim(env("TOTALRECALL_LOG_FORMAT"))
+	if env_log_format != "" {
+		config["log_format"] := env_log_format
 	}
 
 	if config["state_path"] == "" {

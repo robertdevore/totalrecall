@@ -5,7 +5,7 @@
 # Note format: Pure Markdown (no frontmatter), title from first # Heading
 # Tags: JSON array in request body
 
-from src.core.common import is_trueish, is_falseish, dict_get_or, is_retryable_http_status, is_retryable_http_error, retry_backoff_ms_with_jitter
+from src.core.common import is_trueish, is_falseish, dict_get_or, str_contains, is_retryable_http_status, is_retryable_http_error, retry_backoff_ms_with_jitter
 
 STRATA_RETRY_MAX_ATTEMPTS := 3
 STRATA_RETRY_BASE_DELAY_MS := 100
@@ -36,6 +36,81 @@ func parse_positive_int_or_default(raw_value, default_value) {
 	}
 
 	return default_value
+}
+
+func parse_response_json_or_null(body_text) {
+	if trim(to_string(body_text)) == "" {
+		return null
+	}
+
+	try {
+		return parse_json(body_text)
+	} except err {
+		return null
+	}
+}
+
+func extract_error_message(response_data, fallback_preview) {
+	if type(response_data) == "dict" {
+		error_value := dict_get_or(response_data, "error", null)
+		if type(error_value) == "dict" {
+			message := trim(to_string(dict_get_or(error_value, "message", "")))
+			if message != "" {
+				return message
+			}
+			message := trim(to_string(dict_get_or(error_value, "detail", "")))
+			if message != "" {
+				return message
+			}
+		}
+
+		message := trim(to_string(dict_get_or(response_data, "message", "")))
+		if message != "" {
+			return message
+		}
+		message := trim(to_string(dict_get_or(response_data, "detail", "")))
+		if message != "" {
+			return message
+		}
+	}
+
+	return fallback_preview
+}
+
+func extract_note_id_from_response(response_data, fallback_note_id) {
+	if type(response_data) != "dict" {
+		return fallback_note_id
+	}
+
+	note := dict_get_or(response_data, "note", null)
+	if type(note) == "dict" {
+		note_id := trim(to_string(dict_get_or(note, "id", "")))
+		if note_id != "" {
+			return note_id
+		}
+	}
+
+	data := dict_get_or(response_data, "data", null)
+	if type(data) == "dict" {
+		data_note := dict_get_or(data, "note", null)
+		if type(data_note) == "dict" {
+			note_id := trim(to_string(dict_get_or(data_note, "id", "")))
+			if note_id != "" {
+				return note_id
+			}
+		}
+	}
+
+	note_id := trim(to_string(dict_get_or(response_data, "id", "")))
+	if note_id != "" {
+		return note_id
+	}
+	note_id := trim(to_string(dict_get_or(response_data, "noteId", "")))
+	if note_id != "" {
+		return note_id
+	}
+
+	return fallback_note_id
 }
 
 func is_safe_note_id(note_id) {
@@ -102,23 +177,23 @@ export func create_note_with_retry_settings(strata_api_base_url, strata_api_toke
 
 				if status < 200 || status >= 300 {
 					preview := substring(body_text, 0, 300)
+					response_data := parse_response_json_or_null(body_text)
+					message := extract_error_message(response_data, preview)
 					if is_trueish(is_retryable_http_status(status)) && attempt_number < max_attempts {
 						sleep(retry_backoff_ms_with_jitter(base_delay_ms, attempt_number, jitter_ms))
 						attempt_number := attempt_number + 1
 						continue
 					}
 
-					return {"ok": false, "note_id": "", "error": "Strata API returned HTTP " + to_string(status) + ": " + preview}
+					return {"ok": false, "note_id": "", "error": "Strata API returned HTTP " + to_string(status) + ": " + message}
 				}
 
 				if body_text == "" {
 					return {"ok": false, "note_id": "", "error": "Empty response from Strata API"}
 				}
 
-				response_data := {}
-				try {
-					response_data := parse_json(body_text)
-				} except parse_err {
+				response_data := parse_response_json_or_null(body_text)
+				if type(response_data) == "null" || response_data == null {
 					preview := substring(body_text, 0, 300)
 					return {"ok": false, "note_id": "", "error": "Invalid JSON response from Strata API: " + preview}
 				}
@@ -127,9 +202,7 @@ export func create_note_with_retry_settings(strata_api_base_url, strata_api_toke
 					return {"ok": false, "note_id": "", "error": "Unexpected Strata response format"}
 				}
 
-				note := dict_get_or(response_data, "note", {})
-				note_id := dict_get_or(note, "id", "")
-
+				note_id := extract_note_id_from_response(response_data, "")
 				if note_id == "" {
 					return {"ok": true, "note_id": "unknown", "error": ""}
 				}
@@ -196,30 +269,29 @@ export func update_note_with_retry_settings(strata_api_base_url, strata_api_toke
 
 				if status < 200 || status >= 300 {
 					preview := substring(body_text, 0, 300)
+					response_data := parse_response_json_or_null(body_text)
+					message := extract_error_message(response_data, preview)
 					if is_trueish(is_retryable_http_status(status)) && attempt_number < max_attempts {
 						sleep(retry_backoff_ms_with_jitter(base_delay_ms, attempt_number, jitter_ms))
 						attempt_number := attempt_number + 1
 						continue
 					}
 
-					return {"ok": false, "note_id": "", "error": "Strata API returned HTTP " + to_string(status) + " while updating note: " + preview}
+					return {"ok": false, "note_id": "", "error": "Strata API returned HTTP " + to_string(status) + " while updating note: " + message}
 				}
 
 				if body_text == "" {
 					return {"ok": true, "note_id": note_id, "error": ""}
 				}
 
-				response_data := {}
-				try {
-					response_data := parse_json(body_text)
-				} except parse_err {
+				response_data := parse_response_json_or_null(body_text)
+				if type(response_data) == "null" || response_data == null {
 					preview := substring(body_text, 0, 300)
 					return {"ok": false, "note_id": "", "error": "Invalid JSON response from Strata API: " + preview}
 				}
 
 				if type(response_data) == "dict" {
-					note := dict_get_or(response_data, "note", {})
-					updated_note_id := dict_get_or(note, "id", note_id)
+					updated_note_id := extract_note_id_from_response(response_data, note_id)
 					return {"ok": true, "note_id": updated_note_id, "error": ""}
 				}
 
@@ -254,7 +326,7 @@ export func check_strata_health(strata_api_base_url, strata_api_token) {
 	)
 }
 
-export func check_strata_health_with_retry_settings(strata_api_base_url, strata_api_token, retry_max_attempts, retry_backoff_ms_value, timeout_ms_value, jitter_ms_value) {
+export func diagnose_strata_health_with_retry_settings(strata_api_base_url, strata_api_token, retry_max_attempts, retry_backoff_ms_value, timeout_ms_value, jitter_ms_value) {
 	url := strata_api_base_url + "/health"
 
 	headers := {}
@@ -279,8 +351,18 @@ export func check_strata_health_with_retry_settings(strata_api_base_url, strata_
 		match result {
 			case Ok(resp): {
 				status := dict_get_or(resp, "_status", dict_get_or(resp, "status", 0))
+				body_text := to_string(dict_get_or(resp, "_body", dict_get_or(resp, "body", "")))
+				preview := substring(body_text, 0, 300)
+
 				if status == 200 {
-					return {"ok": true, "error": ""}
+					return {
+						"ok": true,
+						"status": status,
+						"classification": "ok",
+						"action": "Strata is reachable.",
+						"preview": preview,
+						"error": ""
+					}
 				}
 
 				if is_trueish(is_retryable_http_status(status)) && attempt_number < max_attempts {
@@ -289,7 +371,27 @@ export func check_strata_health_with_retry_settings(strata_api_base_url, strata_
 					continue
 				}
 
-				return {"ok": false, "error": "Strata health check returned HTTP " + to_string(status)}
+				classification := "unexpected_status"
+				action := "Check STRATA_API_BASE_URL and confirm Strata is healthy."
+				if status == 401 || status == 403 {
+					classification := "auth"
+					action := "Check STRATA_API_TOKEN or disable auth in the target Strata instance."
+				} else if status == 404 {
+					classification := "base_url"
+					action := "Check STRATA_API_BASE_URL. The configured base URL does not expose /health."
+				} else if status >= 500 {
+					classification := "server_error"
+					action := "Strata responded with a server error. Check Strata logs and restart the app."
+				}
+
+				return {
+					"ok": false,
+					"status": status,
+					"classification": classification,
+					"action": action,
+					"preview": preview,
+					"error": "Strata health check returned HTTP " + to_string(status)
+				}
 			}
 			case Err(err_val): {
 				err_text := to_string(err_val)
@@ -299,12 +401,51 @@ export func check_strata_health_with_retry_settings(strata_api_base_url, strata_
 					continue
 				}
 
-				return {"ok": false, "error": err_text}
+				classification := "network"
+				action := "Check STRATA_API_BASE_URL and confirm Strata is running."
+				if str_contains(lower(err_text), "timeout") {
+					classification := "timeout"
+					action := "Strata did not answer in time. Check local networking and increase timeout if needed."
+				} else if str_contains(lower(err_text), "refused") {
+					classification := "connection_refused"
+					action := "Start Strata and make sure it is listening on the configured port."
+				}
+
+				return {
+					"ok": false,
+					"status": 0,
+					"classification": classification,
+					"action": action,
+					"preview": "",
+					"error": err_text
+				}
 			}
 		}
 
 		attempt_number := attempt_number + 1
 	}
 
-	return {"ok": false, "error": "Strata is not running or not reachable"}
+	return {
+		"ok": false,
+		"status": 0,
+		"classification": "network",
+		"action": "Check STRATA_API_BASE_URL and confirm Strata is running.",
+		"preview": "",
+		"error": "Strata is not running or not reachable"
+	}
+}
+
+export func check_strata_health_with_retry_settings(strata_api_base_url, strata_api_token, retry_max_attempts, retry_backoff_ms_value, timeout_ms_value, jitter_ms_value) {
+	diagnostic := diagnose_strata_health_with_retry_settings(
+		strata_api_base_url,
+		strata_api_token,
+		retry_max_attempts,
+		retry_backoff_ms_value,
+		timeout_ms_value,
+		jitter_ms_value
+	)
+	return {
+		"ok": dict_get_or(diagnostic, "ok", false),
+		"error": dict_get_or(diagnostic, "error", "")
+	}
 }

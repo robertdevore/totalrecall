@@ -64,27 +64,41 @@ Legend:
 	- Delivered configurable retry jitter with focused helper coverage and regression validation through the existing retry harnesses.
 - [ ] [P1] Add rate-limit aware pacing controls (requests/sec, concurrent transcript fetch workers).
 	- Partial: shared Fathom request pacing shipped with deterministic coverage in `tests/fathom_pacing_harness.py`; concurrent transcript workers remain deferred pending runtime-safe concurrency support.
-- [ ] [P1] Add secure secret handling guide + optional keychain integration for API tokens.
-- [ ] [P1] Add optional encrypted-at-rest state file mode for regulated environments.
-- [ ] [P1] Add audit log mode for compliance-sensitive installs.
-- [ ] [P1] Add destination health preflight with actionable diagnostics.
-- [ ] [P1] Add config lint command (validate env + file + permissions + endpoint reachability).
-- [ ] [P1] Add CI pipeline with required checks:
+- [x] [P1] Add secure secret handling guide + optional keychain integration for API tokens.
+	- Delivered keychain-backed secret resolution, security guidance in `docs/SECRETS_AND_KEYCHAIN.md`, and deterministic CLI validation in `tests/config_validate_harness.py`.
+- [x] [P1] Add optional encrypted-at-rest state file mode for regulated environments.
+	- Delivered encrypted sync-state envelopes with deterministic round-trip and CLI coverage in `tests/sync_state_test.ruff` and `tests/encrypted_state_audit_harness.py`.
+- [x] [P1] Add audit log mode for compliance-sensitive installs.
+	- Delivered append-only JSONL audit logging with module tests and end-to-end CLI coverage in `tests/audit_test.ruff` and `tests/encrypted_state_audit_harness.py`.
+- [x] [P1] Add destination health preflight with actionable diagnostics.
+	- Delivered classified Strata preflight diagnostics surfaced via `fathom pull`, `config validate`, and `doctor`, with contract coverage in `tests/strata_contract_harness.py`.
+- [x] [P1] Add config lint command (validate env + file + permissions + endpoint reachability).
+	- Delivered `totalrecall config validate` and `totalrecall doctor` with permission, keychain, encrypted-state, audit-path, and reachability checks.
+- [x] [P1] Add CI pipeline with required checks:
 	- unit tests
 	- integration harness
 	- e2e smoke
 	- docs check
-- [ ] [P1] Add release checklist and quality gate script consumed by CI.
+	- Delivered cross-platform GitHub Actions quality gates plus `scripts/quality_gate.sh`, harness coverage enforcement, smoke, and docs checks.
+- [x] [P1] Add release checklist and quality gate script consumed by CI.
+	- Delivered `docs/RELEASE_CHECKLIST.md`, `scripts/quality_gate.sh`, release artifact/provenance workflow, and changelog draft generation.
 
 ## P1: Test and QA Maturity
 
-- [ ] [P1] Set target line/branch coverage threshold and enforce in CI.
-- [ ] [P1] Add contract tests for Fathom response shape variants.
-- [ ] [P1] Add contract tests for Strata response shape variants and error envelopes.
-- [ ] [P1] Add golden-file tests for generated note markdown.
-- [ ] [P1] Add soak test (high-volume meetings + transcripts) for memory and latency regression tracking.
-- [ ] [P1] Add chaos test profile (random 429/500/connection-reset during long runs).
-- [ ] [P1] Add cross-platform smoke tests for wrapper script behavior.
+- [x] [P1] Set target line/branch coverage threshold and enforce in CI.
+	- Delivered enforced Python harness coverage floors (`80%` line / `55%` branch) via `scripts/check_python_harness_coverage.sh` and CI workflows, alongside the full Ruff fixture and integration matrix.
+- [x] [P1] Add contract tests for Fathom response shape variants.
+	- Delivered transcript and pagination shape coverage in `tests/fathom_provider_test.ruff`, `tests/fathom_pagination_harness.py`, and the broader CLI contract suite.
+- [x] [P1] Add contract tests for Strata response shape variants and error envelopes.
+	- Delivered Strata note-envelope and health-diagnostic contract coverage in `tests/strata_contract_harness.py`.
+- [x] [P1] Add golden-file tests for generated note markdown.
+	- Delivered exact markdown fixture coverage in `tests/artifact_test.ruff` with `tests/fixtures/golden_meeting_note.md`.
+- [x] [P1] Add soak test (high-volume meetings + transcripts) for memory and latency regression tracking.
+	- Delivered deterministic high-volume dry-run budgets in `tests/soak_harness.py` and `docs/PERFORMANCE_SLOS.md`.
+- [x] [P1] Add chaos test profile (random 429/500/connection-reset during long runs).
+	- Delivered deterministic mixed-failure cutoff coverage in `tests/chaos_profile_harness.py`.
+- [x] [P1] Add cross-platform smoke tests for wrapper script behavior.
+	- Delivered Linux/macOS CI execution of `scripts/quality_gate.sh`, which includes wrapper-help and e2e smoke coverage.
 
 ## P2: Product Functionality Expansion (Expected From This Tool)
 
@@ -108,25 +122,37 @@ Legend:
 
 ## P2: CLI and UX Improvements
 
-- [ ] [P2] Add richer command surface:
+- [x] [P2] Add richer command surface:
 	- `totalrecall config validate`
 	- `totalrecall state inspect`
 	- `totalrecall state prune`
 	- `totalrecall doctor`
-- [ ] [P2] Add `--output json` for machine consumption in automation pipelines.
-- [ ] [P2] Add `--plan` mode to show planned create/update/skip operations before execution.
-- [ ] [P2] Add `--max-failures N` safety cutoff for large runs.
-- [ ] [P2] Add run summary artifact with per-item error categorization.
+	- Delivered command coverage through the CLI refactor plus dedicated harness validation.
+- [x] [P2] Add `--output json` for machine consumption in automation pipelines.
+	- Delivered JSON stdout surfaces across pull, diagnostics, and state commands.
+- [x] [P2] Add `--plan` mode to show planned create/update/skip operations before execution.
+	- Delivered `--plan` as a dry-run alias with deterministic JSON validation in `tests/cli_surface_harness.py`.
+- [x] [P2] Add `--max-failures N` safety cutoff for large runs.
+	- Delivered deterministic early-stop behavior validated by `tests/chaos_profile_harness.py`.
+- [x] [P2] Add run summary artifact with per-item error categorization.
+	- Extended `--report-json` and stdout JSON payloads to include per-item failure categories and stop-reason metadata.
 
 ## P3: Enterprise Platform and Governance
 
-- [ ] [P3] Add signed release artifacts and supply-chain provenance metadata.
-- [ ] [P3] Add automated changelog generation from categorized commits.
-- [ ] [P3] Add compatibility matrix docs (Ruff runtime versions, Strata API versions, provider API versions).
-- [ ] [P3] Add backward-compatibility policy and deprecation lifecycle.
-- [ ] [P3] Add CODEOWNERS, contribution standards, and security disclosure policy.
-- [ ] [P3] Add architecture decision records for major design choices.
-- [ ] [P3] Add performance SLOs and regression budget enforcement in CI.
+- [x] [P3] Add signed release artifacts and supply-chain provenance metadata.
+	- Delivered source-artifact checksuming and GitHub provenance attestations in `.github/workflows/release.yml`.
+- [x] [P3] Add automated changelog generation from categorized commits.
+	- Delivered `scripts/generate_changelog.py` and release workflow integration.
+- [x] [P3] Add compatibility matrix docs (Ruff runtime versions, Strata API versions, provider API versions).
+	- Delivered `docs/COMPATIBILITY_MATRIX.md`.
+- [x] [P3] Add backward-compatibility policy and deprecation lifecycle.
+	- Delivered `docs/BACKWARD_COMPATIBILITY.md`.
+- [x] [P3] Add CODEOWNERS, contribution standards, and security disclosure policy.
+	- Delivered `.github/CODEOWNERS`, `CONTRIBUTING.md`, and `SECURITY.md`.
+- [x] [P3] Add architecture decision records for major design choices.
+	- Delivered `docs/adr/ADR-0001-local-first-ingestion.md`.
+- [x] [P3] Add performance SLOs and regression budget enforcement in CI.
+	- Delivered `docs/PERFORMANCE_SLOS.md`, `tests/soak_harness.py`, `tests/chaos_profile_harness.py`, and CI enforcement via `scripts/quality_gate.sh`.
 
 ## Suggested Milestones
 

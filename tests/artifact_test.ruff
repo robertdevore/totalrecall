@@ -73,4 +73,27 @@ test "format_artifact_note_body includes title and metadata" {
 	assert_true(str_contains(body, "totalrecall_version"))
 }
 
+test "format_artifact_note_body matches golden markdown fixture" {
+	artifact := new_artifact(
+		"fathom",
+		"rec_golden",
+		"Golden Meeting",
+		"2026-06-01",
+		"meeting_transcript",
+		"## Transcript\n\nGolden body",
+		["udc", "transcripts"],
+		{
+			"source_url": "https://app.fathom.video/meeting/rec_golden",
+			"fathom_url": "https://app.fathom.video/meeting/rec_golden",
+			"meeting_date": "2026-06-01",
+			"recorded_at": "2026-06-01T12:00:00Z",
+			"imported_at": "2026-06-01T12:30:00Z"
+		}
+	)
+
+	actual := format_artifact_note_body(artifact)
+	expected := read_file("tests/fixtures/golden_meeting_note.md")
+	assert_equal(actual, expected)
+}
+
 print("All artifact tests passed!")

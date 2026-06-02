@@ -81,12 +81,26 @@ ruff run main.ruff -- fathom pull --dry-run --limit 5
 
 # Verbose output
 ./scripts/totalrecall fathom pull --dry-run --limit 3 --verbose
+
+# Validate configuration and destination reachability
+./scripts/totalrecall config validate
+
+# Full workstation diagnostic output
+./scripts/totalrecall doctor --output json
+
+# Inspect or prune sync state
+./scripts/totalrecall state inspect --limit 10
+./scripts/totalrecall state prune --before 2026-01-01 --dry-run
 ```
 
 ## Command Reference
 
 ```
 totalrecall fathom pull [options]
+totalrecall config validate [options]
+totalrecall doctor [options]
+totalrecall state inspect [options]
+totalrecall state prune --before YYYY-MM-DD [options]
 ```
 
 ### Options
@@ -94,15 +108,19 @@ totalrecall fathom pull [options]
 | Option | Description |
 |--------|-------------|
 | `--since YYYY-MM-DD` | Only import meetings after this date |
+| `--before YYYY-MM-DD` | Prune sync-state entries imported before this date |
 | `--limit N` | Maximum meetings to import (default: 25) |
 | `--dry-run` | Preview what would be imported without creating notes |
+| `--plan` | Alias for `--dry-run` with plan-first command output |
 | `--force` | Re-import meetings even if previously imported |
+| `--max-failures N` | Stop after `N` item failures (`0` disables cutoff) |
 | `--verbose, -v` | Show detailed progress and diagnostics |
 | `--include-summary` | Include meeting summary in the note body |
 | `--include-action-items` | Include action items in the note body |
 | `--tag TAG` | Add an extra tag (repeatable; `udc` and `transcripts` are always added) |
 | `--log-format FORMAT` | Logging format: `text` (default) or `json` |
 | `--report-json PATH` | Write a machine-readable run report JSON artifact |
+| `--output FORMAT` | Final command output format: `text` (default) or `json` |
 | `--config PATH` | Path to config file (default: `.totalrecall.local`) |
 | `--help, -h` | Show help message |
 
@@ -159,7 +177,26 @@ Use `--report-json PATH` to persist a machine-readable run report that includes:
 - run metadata (`run_id`, `status`, `dry_run`, `duration_ms`)
 - aggregate counters (`fetched_artifacts`, `imported`, `updated_in_place`, `skipped_duplicates`, `missing_transcripts`, `failed`)
 - dry-run planning buckets (`would_import`, `would_update_in_place`, `would_skip_duplicates`, `would_skip_no_transcript`)
-- per-item errors (`source_id`, `title`, `error`) when failures occur
+- per-item errors (`source_id`, `title`, `category`, `error`) when failures occur
+
+### Diagnostics
+
+Use `totalrecall config validate` to lint:
+
+- resolved config sources
+- config-file permissions
+- keychain availability
+- encrypted-state readiness
+- audit-log path writability
+- Strata `/health` reachability
+
+Use `totalrecall doctor` for the same checks with a workstation-oriented summary. Both commands support `--output json`.
+
+### State Commands
+
+- `totalrecall state inspect` prints the current sync-state contents.
+- `totalrecall state prune --before YYYY-MM-DD` removes older imports from sync state.
+- Both commands support encrypted state files automatically when `TOTALRECALL_STATE_ENCRYPT=1` and the matching key is available.
 
 ## Configuration
 
@@ -178,6 +215,14 @@ Configuration is resolved in this order (later overrides earlier):
 | `STRATA_API_TOKEN` | Optional Strata auth token | — |
 | `TOTALRECALL_CONFIG` | Path to config file | `.totalrecall.local` |
 | `TOTALRECALL_STATE_PATH` | Path to sync state file | `~/.totalrecall-state.json` |
+| `TOTALRECALL_USE_KEYCHAIN` | Enable macOS Keychain lookups for secrets | `false` |
+| `TOTALRECALL_KEYCHAIN_COMMAND` | Keychain CLI command | `security` |
+| `TOTALRECALL_FATHOM_KEYCHAIN_SERVICE` | Keychain service for `FATHOM_API_KEY` | `totalrecall.fathom_api_key` |
+| `TOTALRECALL_STRATA_KEYCHAIN_SERVICE` | Keychain service for `STRATA_API_TOKEN` | `totalrecall.strata_api_token` |
+| `TOTALRECALL_STATE_ENCRYPT` | Encrypt sync state at rest | `false` |
+| `TOTALRECALL_STATE_ENCRYPTION_KEY` | Encryption key for the sync-state envelope | — |
+| `TOTALRECALL_STATE_ENCRYPTION_KEYCHAIN_SERVICE` | Keychain service for the state encryption key | `totalrecall.state_encryption_key` |
+| `TOTALRECALL_AUDIT_LOG_PATH` | Append-only JSONL audit log path | — |
 | `TOTALRECALL_RETRY_MAX_ATTEMPTS` | Retries per request (Fathom + Strata) | `3` |
 | `TOTALRECALL_RETRY_BACKOFF_MS` | Base retry backoff in milliseconds | `100` |
 | `TOTALRECALL_RETRY_JITTER_MS` | Additional retry jitter window in milliseconds | `25` |
@@ -199,6 +244,10 @@ Configuration is resolved in this order (later overrides earlier):
 FATHOM_API_KEY=your-fathom-api-key-here
 STRATA_API_BASE_URL=http://127.0.0.1:3939
 # STRATA_API_TOKEN=your-token-here
+# TOTALRECALL_USE_KEYCHAIN=1
+# TOTALRECALL_STATE_ENCRYPT=1
+# TOTALRECALL_STATE_ENCRYPTION_KEY=32-byte-or-longer-secret
+# TOTALRECALL_AUDIT_LOG_PATH=~/Library/Logs/totalrecall/audit.jsonl
 # TOTALRECALL_RETRY_MAX_ATTEMPTS=3
 # TOTALRECALL_RETRY_BACKOFF_MS=100
 # TOTALRECALL_RETRY_JITTER_MS=25
@@ -255,6 +304,17 @@ State schema versions are migrated automatically on load to keep older state fil
 Successful imports are checkpointed incrementally, so subsequent runs resume from the last persisted item after partial failures.
 
 Use `--force` to re-sync a meeting. If an existing Strata `note_id` is tracked in sync state, TotalRecall updates that note in place; otherwise it creates a new note and records it.
+
+When `TOTALRECALL_STATE_ENCRYPT=1`, the sync-state file is written as an encrypted envelope instead of plaintext JSON.
+
+## Security And Operability Docs
+
+- [Secrets And Keychain](docs/SECRETS_AND_KEYCHAIN.md)
+- [Release Checklist](docs/RELEASE_CHECKLIST.md)
+- [Compatibility Matrix](docs/COMPATIBILITY_MATRIX.md)
+- [Backward Compatibility Policy](docs/BACKWARD_COMPATIBILITY.md)
+- [Performance SLOs](docs/PERFORMANCE_SLOS.md)
+- [Test Strategy](docs/TEST_STRATEGY.md)
 
 ## Architecture
 

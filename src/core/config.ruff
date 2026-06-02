@@ -13,6 +13,10 @@ DEFAULT_STRATA_API_BASE_URL := "http://127.0.0.1:3939"
 DEFAULT_STATE_FILENAME := ".totalrecall-state.json"
 DEFAULT_CONFIG_FILENAME := ".totalrecall.local"
 DEFAULT_FATHOM_API_BASE := "https://api.fathom.ai/external/v1"
+DEFAULT_KEYCHAIN_COMMAND := "security"
+DEFAULT_FATHOM_KEYCHAIN_SERVICE := "totalrecall.fathom_api_key"
+DEFAULT_STRATA_KEYCHAIN_SERVICE := "totalrecall.strata_api_token"
+DEFAULT_STATE_ENCRYPTION_KEYCHAIN_SERVICE := "totalrecall.state_encryption_key"
 DEFAULT_RETRY_MAX_ATTEMPTS := 3
 DEFAULT_RETRY_BACKOFF_MS := 100
 DEFAULT_RETRY_JITTER_MS := 25
@@ -84,12 +88,60 @@ func parse_config_file(file_path) {
 	return parsed_config
 }
 
+func shell_quote(raw_value) {
+	text := to_string(raw_value)
+	return "'" + replace(text, "'", "'\"'\"'") + "'"
+}
+
+func keychain_lookup(command_name, service_name, account_name) {
+	command := trim(to_string(command_name))
+	service := trim(to_string(service_name))
+	account := trim(to_string(account_name))
+
+	if command == "" || service == "" {
+		return ""
+	}
+
+	shell_cmd := shell_quote(command) + " find-generic-password -s " + shell_quote(service)
+	if account != "" {
+		shell_cmd := shell_cmd + " -a " + shell_quote(account)
+	}
+	shell_cmd := shell_cmd + " -w"
+
+	result := execute_status(shell_cmd)
+	if result.success != true {
+		return ""
+	}
+
+	return trim(to_string(result.stdout))
+}
+
+func config_flag_enabled(raw_value) {
+	if is_trueish(raw_value) {
+		return true
+	}
+
+	text := lower(trim(to_string(raw_value)))
+	return text == "1" || text == "true" || text == "yes" || text == "on"
+}
+
 export func load_config(config_path_override) {
 	config := {
 		"fathom_api_key": "",
 		"fathom_api_base": DEFAULT_FATHOM_API_BASE,
 		"strata_api_base_url": DEFAULT_STRATA_API_BASE_URL,
 		"strata_api_token": "",
+		"use_keychain": false,
+		"keychain_command": DEFAULT_KEYCHAIN_COMMAND,
+		"fathom_keychain_service": DEFAULT_FATHOM_KEYCHAIN_SERVICE,
+		"fathom_keychain_account": "",
+		"strata_keychain_service": DEFAULT_STRATA_KEYCHAIN_SERVICE,
+		"strata_keychain_account": "",
+		"state_encryption_enabled": false,
+		"state_encryption_key": "",
+		"state_encryption_keychain_service": DEFAULT_STATE_ENCRYPTION_KEYCHAIN_SERVICE,
+		"state_encryption_keychain_account": "",
+		"audit_log_path": "",
 		"state_path": "",
 		"verbose": false,
 		"dry_run": false,
@@ -112,6 +164,7 @@ export func load_config(config_path_override) {
 		"tags": ["udc", "transcripts"],
 		"include_summary": false,
 		"include_action_items": false,
+		"_config_path": "",
 		"_config_error": ""
 	}
 
@@ -119,6 +172,7 @@ export func load_config(config_path_override) {
 	if config_path_override != "" && config_file == "" {
 		config["_config_error"] := "Config file not found: " + config_path_override
 	}
+	config["_config_path"] := config_file
 
 	file_config := parse_config_file(config_file)
 	if is_trueish(has_key(file_config, "FATHOM_API_KEY")) {
@@ -132,6 +186,39 @@ export func load_config(config_path_override) {
 	}
 	if is_trueish(has_key(file_config, "STRATA_API_TOKEN")) {
 		config["strata_api_token"] := trim(to_string(file_config["STRATA_API_TOKEN"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_USE_KEYCHAIN")) {
+		config["use_keychain"] := trim(to_string(file_config["TOTALRECALL_USE_KEYCHAIN"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_KEYCHAIN_COMMAND")) {
+		config["keychain_command"] := trim(to_string(file_config["TOTALRECALL_KEYCHAIN_COMMAND"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_FATHOM_KEYCHAIN_SERVICE")) {
+		config["fathom_keychain_service"] := trim(to_string(file_config["TOTALRECALL_FATHOM_KEYCHAIN_SERVICE"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_FATHOM_KEYCHAIN_ACCOUNT")) {
+		config["fathom_keychain_account"] := trim(to_string(file_config["TOTALRECALL_FATHOM_KEYCHAIN_ACCOUNT"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_STRATA_KEYCHAIN_SERVICE")) {
+		config["strata_keychain_service"] := trim(to_string(file_config["TOTALRECALL_STRATA_KEYCHAIN_SERVICE"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_STRATA_KEYCHAIN_ACCOUNT")) {
+		config["strata_keychain_account"] := trim(to_string(file_config["TOTALRECALL_STRATA_KEYCHAIN_ACCOUNT"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_STATE_ENCRYPT")) {
+		config["state_encryption_enabled"] := trim(to_string(file_config["TOTALRECALL_STATE_ENCRYPT"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_STATE_ENCRYPTION_KEY")) {
+		config["state_encryption_key"] := trim(to_string(file_config["TOTALRECALL_STATE_ENCRYPTION_KEY"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_STATE_ENCRYPTION_KEYCHAIN_SERVICE")) {
+		config["state_encryption_keychain_service"] := trim(to_string(file_config["TOTALRECALL_STATE_ENCRYPTION_KEYCHAIN_SERVICE"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_STATE_ENCRYPTION_KEYCHAIN_ACCOUNT")) {
+		config["state_encryption_keychain_account"] := trim(to_string(file_config["TOTALRECALL_STATE_ENCRYPTION_KEYCHAIN_ACCOUNT"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_AUDIT_LOG_PATH")) {
+		config["audit_log_path"] := trim(to_string(file_config["TOTALRECALL_AUDIT_LOG_PATH"]))
 	}
 	if is_trueish(has_key(file_config, "TOTALRECALL_STATE_PATH")) {
 		config["state_path"] := trim(to_string(file_config["TOTALRECALL_STATE_PATH"]))
@@ -192,6 +279,50 @@ export func load_config(config_path_override) {
 	env_strata_token := trim(env("STRATA_API_TOKEN"))
 	if env_strata_token != "" {
 		config["strata_api_token"] := env_strata_token
+	}
+	env_use_keychain := trim(env("TOTALRECALL_USE_KEYCHAIN"))
+	if env_use_keychain != "" {
+		config["use_keychain"] := env_use_keychain
+	}
+	env_keychain_command := trim(env("TOTALRECALL_KEYCHAIN_COMMAND"))
+	if env_keychain_command != "" {
+		config["keychain_command"] := env_keychain_command
+	}
+	env_fathom_keychain_service := trim(env("TOTALRECALL_FATHOM_KEYCHAIN_SERVICE"))
+	if env_fathom_keychain_service != "" {
+		config["fathom_keychain_service"] := env_fathom_keychain_service
+	}
+	env_fathom_keychain_account := trim(env("TOTALRECALL_FATHOM_KEYCHAIN_ACCOUNT"))
+	if env_fathom_keychain_account != "" {
+		config["fathom_keychain_account"] := env_fathom_keychain_account
+	}
+	env_strata_keychain_service := trim(env("TOTALRECALL_STRATA_KEYCHAIN_SERVICE"))
+	if env_strata_keychain_service != "" {
+		config["strata_keychain_service"] := env_strata_keychain_service
+	}
+	env_strata_keychain_account := trim(env("TOTALRECALL_STRATA_KEYCHAIN_ACCOUNT"))
+	if env_strata_keychain_account != "" {
+		config["strata_keychain_account"] := env_strata_keychain_account
+	}
+	env_state_encrypt := trim(env("TOTALRECALL_STATE_ENCRYPT"))
+	if env_state_encrypt != "" {
+		config["state_encryption_enabled"] := env_state_encrypt
+	}
+	env_state_encryption_key := trim(env("TOTALRECALL_STATE_ENCRYPTION_KEY"))
+	if env_state_encryption_key != "" {
+		config["state_encryption_key"] := env_state_encryption_key
+	}
+	env_state_encryption_keychain_service := trim(env("TOTALRECALL_STATE_ENCRYPTION_KEYCHAIN_SERVICE"))
+	if env_state_encryption_keychain_service != "" {
+		config["state_encryption_keychain_service"] := env_state_encryption_keychain_service
+	}
+	env_state_encryption_keychain_account := trim(env("TOTALRECALL_STATE_ENCRYPTION_KEYCHAIN_ACCOUNT"))
+	if env_state_encryption_keychain_account != "" {
+		config["state_encryption_keychain_account"] := env_state_encryption_keychain_account
+	}
+	env_audit_log_path := trim(env("TOTALRECALL_AUDIT_LOG_PATH"))
+	if env_audit_log_path != "" {
+		config["audit_log_path"] := env_audit_log_path
 	}
 
 	env_state_path := trim(env("TOTALRECALL_STATE_PATH"))
@@ -254,6 +385,45 @@ export func load_config(config_path_override) {
 		config["log_format"] := env_log_format
 	}
 
+	if is_trueish(config_flag_enabled(config["use_keychain"])) {
+		fallback_account := trim(env("USER"))
+		fathom_account := trim(to_string(config["fathom_keychain_account"]))
+		if fathom_account == "" {
+			fathom_account := fallback_account
+		}
+		if config["fathom_api_key"] == "" {
+			config["fathom_api_key"] := keychain_lookup(
+				config["keychain_command"],
+				config["fathom_keychain_service"],
+				fathom_account
+			)
+		}
+
+		strata_account := trim(to_string(config["strata_keychain_account"]))
+		if strata_account == "" {
+			strata_account := fallback_account
+		}
+		if config["strata_api_token"] == "" {
+			config["strata_api_token"] := keychain_lookup(
+				config["keychain_command"],
+				config["strata_keychain_service"],
+				strata_account
+			)
+		}
+
+		state_key_account := trim(to_string(config["state_encryption_keychain_account"]))
+		if state_key_account == "" {
+			state_key_account := fallback_account
+		}
+		if config["state_encryption_key"] == "" {
+			config["state_encryption_key"] := keychain_lookup(
+				config["keychain_command"],
+				config["state_encryption_keychain_service"],
+				state_key_account
+			)
+		}
+	}
+
 	if config["state_path"] == "" {
 		home := trim(env("HOME"))
 		if home != "" {
@@ -276,6 +446,9 @@ export func validate_config(config) {
 
 	if config["fathom_api_key"] == "" {
 		return "Missing Fathom API key. Set FATHOM_API_KEY environment variable or add it to .totalrecall.local"
+	}
+	if is_trueish(config_flag_enabled(config["state_encryption_enabled"])) && trim(to_string(config["state_encryption_key"])) == "" {
+		return "State encryption is enabled, but no TOTALRECALL_STATE_ENCRYPTION_KEY was provided directly or via keychain"
 	}
 	return ""
 }

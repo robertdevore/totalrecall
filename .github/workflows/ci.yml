@@ -1,0 +1,41 @@
+name: ci
+
+on:
+  push:
+    branches:
+      - main
+      - 'codex/**'
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  quality-gate:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      TOTALRECALL_PYTHON_HARNESS_LINE_COVERAGE: '80'
+      TOTALRECALL_PYTHON_HARNESS_BRANCH_COVERAGE: '55'
+      TOTALRECALL_SOAK_MAX_SECONDS: '15'
+      TOTALRECALL_SOAK_MAX_RSS_KB: '512000'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            ~/2026/ruff/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('scripts/setup_ruff_runtime.sh') }}
+      - name: Build Ruff runtime
+        run: scripts/setup_ruff_runtime.sh
+      - name: Run quality gate
+        run: scripts/quality_gate.sh

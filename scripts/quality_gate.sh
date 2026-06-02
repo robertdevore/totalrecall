@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR"
+
+RUFF_BIN="${RUFF_BIN:-$HOME/2026/ruff/target/release/ruff}"
+if [[ ! -x "$RUFF_BIN" ]]; then
+  RUFF_BIN="$(scripts/setup_ruff_runtime.sh)"
+fi
+export RUFF_BIN
+
+"$RUFF_BIN" test
+scripts/check_python_harness_coverage.sh
+python3 tests/fathom_pacing_harness.py
+python3 tests/state_concurrency_harness.py
+scripts/smoke_retry_e2e.sh
+scripts/totalrecall --help >/dev/null
+scripts/docs_check.sh
+python3 scripts/generate_changelog.py --limit 20 >/dev/null

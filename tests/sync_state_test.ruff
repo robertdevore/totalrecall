@@ -1,7 +1,7 @@
 # TotalRecall Tests — Sync State Module
 
 from src.core.common import is_trueish, is_falseish, dict_get_or, str_contains
-from src.core.sync_state import load_state, save_state, save_state_with_lock_options, migrate_state, is_imported, record_import, get_import_count
+from src.core.sync_state import load_state, save_state, save_state_with_lock_options, save_state_with_lock_and_crypto_options, load_state_result, migrate_state, is_imported, record_import, get_import_count
 
 TEST_STATE_PATH := "/tmp/totalrecall_test_state.json"
 TEST_STATE_LOCK_PATH := "/tmp/totalrecall_test_state.json.lock"
@@ -184,6 +184,76 @@ test "save_state merges imports to avoid lost updates across concurrent writers"
 	loaded := load_state(TEST_STATE_PATH)
 	assert_true(is_imported(loaded, "fathom:rec_a"))
 	assert_true(is_imported(loaded, "fathom:rec_b"))
+
+	try { delete_file(TEST_STATE_PATH) } except err {}
+	try { delete_file(TEST_STATE_LOCK_PATH) } except err {}
+}
+
+test "encrypted state roundtrip preserves imports without plaintext payload" {
+	try { delete_file(TEST_STATE_PATH) } except err {}
+	try { delete_file(TEST_STATE_LOCK_PATH) } except err {}
+
+	state := {
+		"version": 2,
+		"imports": {
+			"fathom:rec_secret": {
+				"source": "fathom",
+				"source_id": "rec_secret",
+				"title": "Encrypted Meeting",
+				"imported_at": "2026-06-01T00:00:00Z",
+				"destination": "strata",
+				"note_id": "note-secret"
+			}
+		}
+	}
+
+	assert_true(save_state_with_lock_and_crypto_options(TEST_STATE_PATH, state, {}, {
+		"enabled": true,
+		"key": "test-encryption-key"
+	}))
+
+	raw := read_file(TEST_STATE_PATH)
+	assert_true(str_contains(raw, "\"encrypted\":true"))
+	assert_false(str_contains(raw, "Encrypted Meeting"))
+
+	loaded_result := load_state_result(TEST_STATE_PATH, {
+		"enabled": true,
+		"key": "test-encryption-key"
+	})
+	assert_true(dict_get_or(loaded_result, "ok", false))
+	loaded := dict_get_or(loaded_result, "state", {"imports": {}})
+	assert_true(is_imported(loaded, "fathom:rec_secret"))
+
+	try { delete_file(TEST_STATE_PATH) } except err {}
+	try { delete_file(TEST_STATE_LOCK_PATH) } except err {}
+}
+
+test "encrypted state load fails without key" {
+	try { delete_file(TEST_STATE_PATH) } except err {}
+	try { delete_file(TEST_STATE_LOCK_PATH) } except err {}
+
+	state := {
+		"version": 2,
+		"imports": {
+			"fathom:rec_secret": {
+				"source": "fathom",
+				"source_id": "rec_secret",
+				"title": "Encrypted Meeting",
+				"imported_at": "2026-06-01T00:00:00Z",
+				"destination": "strata",
+				"note_id": "note-secret"
+			}
+		}
+	}
+
+	assert_true(save_state_with_lock_and_crypto_options(TEST_STATE_PATH, state, {}, {
+		"enabled": true,
+		"key": "test-encryption-key"
+	}))
+
+	loaded_result := load_state_result(TEST_STATE_PATH, {})
+	assert_false(dict_get_or(loaded_result, "ok", true))
+	assert_true(str_contains(dict_get_or(loaded_result, "error", ""), "Encrypted state file found"))
 
 	try { delete_file(TEST_STATE_PATH) } except err {}
 	try { delete_file(TEST_STATE_LOCK_PATH) } except err {}

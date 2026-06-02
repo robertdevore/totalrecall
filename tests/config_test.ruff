@@ -55,4 +55,23 @@ test "load_config includes per-endpoint retry and timeout defaults" {
 	assert_equal(dict_get_or(config, "strata_note_timeout_ms", 0), 10000)
 }
 
+test "load_config includes keychain and compliance defaults" {
+	config := load_config("")
+	assert_equal(dict_get_or(config, "use_keychain", false), false)
+	assert_equal(dict_get_or(config, "keychain_command", ""), "security")
+	assert_equal(dict_get_or(config, "state_encryption_enabled", false), false)
+	assert_equal(dict_get_or(config, "state_encryption_key", ""), "")
+	assert_equal(dict_get_or(config, "audit_log_path", ""), "")
+}
+
+test "validate_config rejects encrypted state without a key" {
+	config := {
+		"fathom_api_key": "test-key-123",
+		"state_encryption_enabled": true,
+		"state_encryption_key": ""
+	}
+	err := validate_config(config)
+	assert_true(str_contains(err, "TOTALRECALL_STATE_ENCRYPTION_KEY"))
+}
+
 print("All config tests passed!")

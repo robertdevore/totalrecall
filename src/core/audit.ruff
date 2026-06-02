@@ -1,0 +1,39 @@
+# TotalRecall — Audit Log Helpers
+#
+# Writes append-only JSONL audit events for compliance-oriented installs.
+
+from src.core.common import current_iso8601_utc, dict_get_or
+
+export func append_audit_event(audit_log_path, event_type, event_fields) {
+	path := trim(to_string(audit_log_path))
+	if path == "" {
+		return true
+	}
+
+	payload := {
+		"timestamp": current_iso8601_utc(),
+		"event_type": event_type
+	}
+
+	if type(event_fields) == "dict" {
+		field_keys := keys(event_fields)
+		i := 0
+		while i < len(field_keys) {
+			key := field_keys[i]
+			payload[key] := dict_get_or(event_fields, key, null)
+			i := i + 1
+		}
+	}
+
+	line := to_json(payload) + "\n"
+	try {
+		if path_exists(path) {
+			append_file(path, line)
+		} else {
+			write_file(path, line, true)
+		}
+		return true
+	} except err {
+		return false
+	}
+}

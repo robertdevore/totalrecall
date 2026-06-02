@@ -1,0 +1,34 @@
+# TotalRecall Tests — Audit Log Helpers
+
+from src.core.common import dict_get_or
+from src.core.audit import append_audit_event
+
+TEST_AUDIT_PATH := "/tmp/totalrecall_audit_test.jsonl"
+
+test "append_audit_event writes JSONL entries" {
+	try { delete_file(TEST_AUDIT_PATH) } except err {}
+
+	assert_true(append_audit_event(TEST_AUDIT_PATH, "artifact_imported", {
+		"run_id": "run_123",
+		"source_id": "rec_1"
+	}))
+	assert_true(append_audit_event(TEST_AUDIT_PATH, "run_completed", {
+		"run_id": "run_123",
+		"failed": 0
+	}))
+
+	raw := trim(read_file(TEST_AUDIT_PATH))
+	lines := split(raw, "\n")
+	assert_equal(len(lines), 2)
+
+	first := parse_json(lines[0])
+	second := parse_json(lines[1])
+	assert_equal(dict_get_or(first, "event_type", ""), "artifact_imported")
+	assert_equal(dict_get_or(first, "run_id", ""), "run_123")
+	assert_equal(dict_get_or(second, "event_type", ""), "run_completed")
+	assert_equal(dict_get_or(second, "failed", -1), 0)
+
+	try { delete_file(TEST_AUDIT_PATH) } except err {}
+}
+
+print("All audit tests passed!")

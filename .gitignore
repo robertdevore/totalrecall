@@ -16,3 +16,8 @@ tests/*.out
 # Python cache from integration harness
 __pycache__/
 tests/__pycache__/
+
+# Coverage and generated QA artifacts
+.coverage
+.coverage.*
+artifacts/

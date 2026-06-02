@@ -32,6 +32,24 @@ func empty_state() {
 	}
 }
 
+func config_flag_enabled(raw_value) {
+	if is_trueish(raw_value) {
+		return true
+	}
+
+	text := lower(trim(to_string(raw_value)))
+	return text == "1" || text == "true" || text == "yes" || text == "on"
+}
+
+func normalize_crypto_options(crypto_options) {
+	key_value := trim(to_string(dict_get_or(crypto_options, "key", "")))
+	return {
+		"enabled": config_flag_enabled(dict_get_or(crypto_options, "enabled", false)),
+		"key": key_value,
+		"key_id": substring(sha256(key_value), 0, 12)
+	}
+}
+
 func is_iso8601_utc(value) {
 	text := trim(to_string(value))
 	if len(text) != 20 {
@@ -251,24 +269,89 @@ func merge_state_for_save(existing_state, incoming_state) {
 }
 
 export func load_state(state_path) {
+	result := load_state_result(state_path, {})
+	if is_trueish(dict_get_or(result, "ok", false)) {
+		return dict_get_or(result, "state", empty_state())
+	}
+	return empty_state()
+}
+
+func build_encrypted_state_payload(json_str, crypto_options) {
+	normalized := normalize_crypto_options(crypto_options)
+	if is_falseish(dict_get_or(normalized, "enabled", false)) {
+		return {"ok": true, "payload": json_str, "error": ""}
+	}
+
+	key_value := dict_get_or(normalized, "key", "")
+	if key_value == "" {
+		return {"ok": false, "payload": "", "error": "Encrypted state file requires TOTALRECALL_STATE_ENCRYPTION_KEY"}
+	}
+
+	return {
+		"ok": true,
+		"payload": to_json({
+			"version": SYNC_STATE_VERSION,
+			"encrypted": true,
+			"algorithm": "aes-256-gcm",
+			"key_id": dict_get_or(normalized, "key_id", ""),
+			"ciphertext": aes_encrypt(json_str, key_value)
+		}),
+		"error": ""
+	}
+}
+
+export func load_state_result(state_path, crypto_options) {
 	if is_falseish(path_exists(state_path)) {
-		return empty_state()
+		return {"ok": true, "state": empty_state(), "error": ""}
 	}
 
 	try {
 		raw := read_file(state_path)
 		loaded_state := parse_json(raw)
 		if type(loaded_state) == "dict" {
-			return migrate_state(loaded_state)
+			if is_trueish(dict_get_or(loaded_state, "encrypted", false)) {
+				normalized := normalize_crypto_options(crypto_options)
+				if is_falseish(dict_get_or(normalized, "enabled", false)) {
+					return {"ok": false, "state": empty_state(), "error": "Encrypted state file found, but state encryption is not enabled"}
+				}
+
+				key_value := dict_get_or(normalized, "key", "")
+				if key_value == "" {
+					return {"ok": false, "state": empty_state(), "error": "Encrypted state file requires TOTALRECALL_STATE_ENCRYPTION_KEY"}
+				}
+
+				ciphertext := trim(to_string(dict_get_or(loaded_state, "ciphertext", "")))
+				if ciphertext == "" {
+					return {"ok": false, "state": empty_state(), "error": "Encrypted state file is missing ciphertext"}
+				}
+
+				decrypted_json := aes_decrypt(ciphertext, key_value)
+				try {
+					decrypted_state := parse_json(decrypted_json)
+					if type(decrypted_state) == "dict" {
+						return {"ok": true, "state": migrate_state(decrypted_state), "error": ""}
+					}
+				} except decrypt_parse_err {
+					return {"ok": false, "state": empty_state(), "error": "Encrypted state file could not be parsed after decryption"}
+				}
+
+				return {"ok": false, "state": empty_state(), "error": "Encrypted state file contained an unexpected payload"}
+			}
+
+			return {"ok": true, "state": migrate_state(loaded_state), "error": ""}
 		}
 	} except err {
-		# Corrupt state file — start fresh
+		return {"ok": false, "state": empty_state(), "error": "Failed to read sync state: " + to_string(err)}
 	}
 
-	return empty_state()
+	return {"ok": false, "state": empty_state(), "error": "Sync state file had an unexpected format"}
 }
 
 export func save_state_with_lock_options(state_path, next_state, lock_options) {
+	return save_state_with_lock_and_crypto_options(state_path, next_state, lock_options, {})
+}
+
+export func save_state_with_lock_and_crypto_options(state_path, next_state, lock_options, crypto_options) {
 	wait_ms := dict_get_or(lock_options, "wait_ms", STATE_LOCK_WAIT_MS)
 	poll_ms := dict_get_or(lock_options, "poll_ms", STATE_LOCK_POLL_MS)
 	ttl_ms := dict_get_or(lock_options, "ttl_ms", STATE_LOCK_TTL_MS)
@@ -285,12 +368,22 @@ export func save_state_with_lock_options(state_path, next_state, lock_options) {
 	try {
 		existing_on_disk := empty_state()
 		if is_trueish(path_exists(state_path)) {
-			existing_on_disk := load_state(state_path)
+			existing_result := load_state_result(state_path, crypto_options)
+			if is_falseish(dict_get_or(existing_result, "ok", false)) {
+				release_state_lock(lock_path, token)
+				return false
+			}
+			existing_on_disk := dict_get_or(existing_result, "state", empty_state())
 		}
 
 		merged_state := merge_state_for_save(existing_on_disk, next_state)
 		json_str := to_json(merged_state)
-		write_file(tmp_path, json_str, true)
+		payload_result := build_encrypted_state_payload(json_str, crypto_options)
+		if is_falseish(dict_get_or(payload_result, "ok", false)) {
+			release_state_lock(lock_path, token)
+			return false
+		}
+		write_file(tmp_path, dict_get_or(payload_result, "payload", json_str), true)
 		rename_file(tmp_path, state_path)
 	} except err {
 		try { delete_file(tmp_path) } except delete_err {}
@@ -303,7 +396,7 @@ export func save_state_with_lock_options(state_path, next_state, lock_options) {
 }
 
 export func save_state(state_path, state) {
-	return save_state_with_lock_options(state_path, state, {})
+	return save_state_with_lock_and_crypto_options(state_path, state, {}, {})
 }
 
 export func is_imported(state, import_key) {

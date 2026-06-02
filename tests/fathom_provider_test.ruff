@@ -1,6 +1,6 @@
 # TotalRecall Tests — Fathom Provider Pagination Helpers
 
-from src.providers.fathom import extract_meetings_page_data
+from src.providers.fathom import extract_meetings_page_data, map_meeting_to_artifact
 from src.core.common import str_contains
 
 test "extract_meetings_page_data reads meetings and next_cursor" {
@@ -42,6 +42,41 @@ test "extract_meetings_page_data returns error without meetings array" {
 	result := extract_meetings_page_data(data)
 	assert_false(result["ok"])
 	assert_true(str_contains(result["error"], "No meetings array"))
+}
+
+test "map_meeting_to_artifact supports transcript text variants" {
+	meeting := {
+		"id": "rec_variant",
+		"title": "Variant Meeting",
+		"created_at": "2026-06-01"
+	}
+
+	artifact_a := map_meeting_to_artifact(meeting, {"text": "Transcript A"}, false, false, ["udc", "transcripts"])
+	assert_true(str_contains(artifact_a["body"], "Transcript A"))
+
+	artifact_b := map_meeting_to_artifact(meeting, {"content": "Transcript B"}, false, false, ["udc", "transcripts"])
+	assert_true(str_contains(artifact_b["body"], "Transcript B"))
+}
+
+test "map_meeting_to_artifact supports segmented transcript payloads" {
+	meeting := {
+		"id": "rec_segments",
+		"title": "Segmented Meeting",
+		"created_at": "2026-06-01"
+	}
+
+	artifact := map_meeting_to_artifact(meeting, {
+		"segments": [
+			{
+				"speaker_name": "Robert",
+				"timestamp": "00:00:03",
+				"text": "Hello from a segment."
+			}
+		]
+	}, false, false, ["udc", "transcripts"])
+
+	assert_true(str_contains(artifact["body"], "**Robert** [00:00:03]"))
+	assert_true(str_contains(artifact["body"], "Hello from a segment."))
 }
 
 print("All fathom provider helper tests passed!")

@@ -1,0 +1,52 @@
+name: release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag (for example v0.1.0)
+        required: true
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TOTALRECALL_PYTHON_HARNESS_LINE_COVERAGE: '80'
+      TOTALRECALL_PYTHON_HARNESS_BRANCH_COVERAGE: '55'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build Ruff runtime
+        run: scripts/setup_ruff_runtime.sh
+      - name: Run quality gate
+        run: scripts/quality_gate.sh
+      - name: Generate changelog draft
+        run: python3 scripts/generate_changelog.py > CHANGELOG_DRAFT.md
+      - name: Build source artifact
+        run: |
+          mkdir -p dist
+          git archive --format=tar.gz --output dist/totalrecall-source.tar.gz HEAD
+          sha256sum dist/totalrecall-source.tar.gz > dist/totalrecall-source.tar.gz.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: totalrecall-release-artifacts
+          path: |
+            dist/totalrecall-source.tar.gz
+            dist/totalrecall-source.tar.gz.sha256
+            CHANGELOG_DRAFT.md
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/totalrecall-source.tar.gz

@@ -1,15 +1,16 @@
 # TotalRecall — CLI Entry Point
 #
-# Usage: ruff run main.ruff fathom pull [--since YYYY-MM-DD] [--limit N] [--dry-run] [--force] [--verbose]
+# Usage: ruff run main.ruff -- fathom pull [options]
 #
 # See README.md for full documentation.
 
 from src.core.common import is_trueish, is_falseish, dict_get_or, str_contains, str_starts_with, current_iso8601_utc
 from src.core.config import load_config, validate_config, mask_api_key
 from src.core.artifact import import_key, format_artifact_note_body
-from src.core.sync_state import load_state, save_state, is_imported, record_import
+from src.core.sync_state import load_state_result, save_state_with_lock_and_crypto_options, is_imported, record_import
 from src.providers.fathom import pull_meetings
-from src.destinations.strata import create_note_with_retry_settings, update_note_with_retry_settings, check_strata_health_with_retry_settings
+from src.destinations.strata import create_note_with_retry_settings, update_note_with_retry_settings, diagnose_strata_health_with_retry_settings
+from src.core.audit import append_audit_event
 
 EXIT_OK := 0
 EXIT_USAGE := 1
@@ -18,12 +19,45 @@ EXIT_NETWORK := 3
 EXIT_PARSE := 4
 EXIT_WRITE := 5
 
-# Parse CLI arguments
-# Returns a dict with subcommand and parsed flags
-func parse_cli_args(argv) {
-	args := {
+func shell_quote(raw_value) {
+	text := to_string(raw_value)
+	return "'" + replace(text, "'", "'\"'\"'") + "'"
+}
+
+func config_flag_enabled(raw_value) {
+	if is_trueish(raw_value) {
+		return true
+	}
+
+	text := lower(trim(to_string(raw_value)))
+	return text == "1" || text == "true" || text == "yes" || text == "on"
+}
+
+func join_positionals(parts) {
+	if len(parts) == 0 {
+		return ""
+	}
+
+	joined := ""
+	i := 0
+	while i < len(parts) {
+		if i == 0 {
+			joined := to_string(parts[i])
+		} else {
+			joined := joined + " " + to_string(parts[i])
+		}
+		i := i + 1
+	}
+
+	return joined
+}
+
+func base_cli_args() {
+	return {
+		"positionals": [],
 		"subcommand": "",
 		"since": "",
+		"before": "",
 		"limit": 0,
 		"dry_run": false,
 		"force": false,
@@ -33,34 +67,36 @@ func parse_cli_args(argv) {
 		"log_format": "",
 		"report_json_path": "",
 		"config_path": "",
+		"output_format": "",
+		"plan_mode": false,
+		"max_failures": "",
 		"tags": []
 	}
+}
 
-	n := len(argv)
-	if n < 1 {
+func parse_cli_args(argv) {
+	args := base_cli_args()
+	if len(argv) < 1 {
 		return args
 	}
 
 	i := 0
-	while i < n {
+	while i < len(argv) {
 		arg := argv[i]
 
-		if arg == "fathom" || arg == "pull" {
-			# Positional subcommands
-			if args["subcommand"] == "" {
-				args["subcommand"] := arg
-			} else {
-				args["subcommand"] := args["subcommand"] + " " + arg
-			}
-		} else if arg == "--since" || arg == "-s" {
-			if i + 1 < n {
+		if arg == "--since" || arg == "-s" {
+			if i + 1 < len(argv) {
 				args["since"] := argv[i + 1]
 				i := i + 1
 			}
+		} else if arg == "--before" {
+			if i + 1 < len(argv) {
+				args["before"] := argv[i + 1]
+				i := i + 1
+			}
 		} else if arg == "--limit" || arg == "-n" {
-			if i + 1 < n {
-				limit_val := argv[i + 1]
-				args["limit"] := limit_val
+			if i + 1 < len(argv) {
+				args["limit"] := argv[i + 1]
 				i := i + 1
 			}
 		} else if arg == "--dry-run" {
@@ -74,35 +110,83 @@ func parse_cli_args(argv) {
 		} else if arg == "--include-action-items" {
 			args["include_action_items"] := true
 		} else if arg == "--tag" {
-			if i + 1 < n {
+			if i + 1 < len(argv) {
 				args["tags"] := push(args["tags"], argv[i + 1])
 				i := i + 1
 			}
 		} else if arg == "--config" || arg == "-c" {
-			if i + 1 < n {
+			if i + 1 < len(argv) {
 				args["config_path"] := argv[i + 1]
 				i := i + 1
 			}
 		} else if arg == "--log-format" {
-			if i + 1 < n {
+			if i + 1 < len(argv) {
 				args["log_format"] := argv[i + 1]
 				i := i + 1
 			}
 		} else if arg == "--report-json" {
-			if i + 1 < n {
+			if i + 1 < len(argv) {
 				args["report_json_path"] := argv[i + 1]
+				i := i + 1
+			}
+		} else if arg == "--output" {
+			if i + 1 < len(argv) {
+				args["output_format"] := argv[i + 1]
+				i := i + 1
+			}
+		} else if arg == "--plan" {
+			args["plan_mode"] := true
+		} else if arg == "--max-failures" {
+			if i + 1 < len(argv) {
+				args["max_failures"] := argv[i + 1]
 				i := i + 1
 			}
 		} else if arg == "--help" || arg == "-h" {
 			print_usage()
 			args["subcommand"] := "help"
 			return args
+		} else if str_starts_with(to_string(arg), "-") == false {
+			args["positionals"] := push(args["positionals"], arg)
 		}
 
 		i := i + 1
 	}
 
+	args["subcommand"] := join_positionals(args["positionals"])
 	return args
+}
+
+func normalize_command(cli_args) {
+	positionals := dict_get_or(cli_args, "positionals", [])
+	if len(positionals) == 0 {
+		return ""
+	}
+
+	first := to_string(positionals[0])
+	second := ""
+	if len(positionals) > 1 {
+		second := to_string(positionals[1])
+	}
+
+	if first == "fathom" {
+		if second == "" || second == "pull" {
+			return "fathom pull"
+		}
+	}
+	if first == "config" && second == "validate" {
+		return "config validate"
+	}
+	if first == "doctor" && second == "" {
+		return "doctor"
+	}
+	if first == "state" && second == "inspect" {
+		return "state inspect"
+	}
+	if first == "state" && second == "prune" {
+		return "state prune"
+	}
+
+	return join_positionals(positionals)
 }
 
 func print_usage() {
@@ -110,34 +194,37 @@ func print_usage() {
 	println("")
 	println("Usage:")
 	println("  totalrecall fathom pull [options]")
+	println("  totalrecall config validate [options]")
+	println("  totalrecall doctor [options]")
+	println("  totalrecall state inspect [options]")
+	println("  totalrecall state prune --before YYYY-MM-DD [options]")
 	println("")
 	println("Options:")
-	println("  --since YYYY-MM-DD    Only import meetings after this date")
-	println("  --limit N             Maximum meetings to import (default: 25)")
-	println("  --dry-run             Preview what would be imported without creating notes")
-	println("  --force               Re-import meetings even if previously imported")
-	println("  --verbose, -v         Show detailed progress and diagnostics")
-	println("  --include-summary     Include meeting summary in the note body")
+	println("  --since YYYY-MM-DD     Only import meetings after this date")
+	println("  --before YYYY-MM-DD    Prune state entries imported before this date")
+	println("  --limit N              Maximum meetings or state entries to show (default: 25)")
+	println("  --dry-run              Preview actions without mutating Strata or sync state")
+	println("  --plan                 Alias for --dry-run with plan-oriented output")
+	println("  --force                Re-import meetings even if previously imported")
+	println("  --max-failures N       Stop a run after N item failures (0 disables cutoff)")
+	println("  --verbose, -v          Show detailed progress and diagnostics")
+	println("  --include-summary      Include meeting summary in the note body")
 	println("  --include-action-items Include action items in the note body")
-	println("  --tag TAG             Add an extra tag (repeatable; udc and transcripts are always added)")
-	println("  --log-format FORMAT   Log format: text (default) or json")
-	println("  --report-json PATH    Write machine-readable run report JSON to PATH")
-	println("  --config PATH         Path to config file (default: .totalrecall.local)")
-	println("  --help, -h            Show this help message")
+	println("  --tag TAG              Add an extra tag (repeatable; udc and transcripts are always added)")
+	println("  --log-format FORMAT    Log format: text (default) or json")
+	println("  --report-json PATH     Write machine-readable run report JSON to PATH")
+	println("  --output FORMAT        Final command output: text (default) or json")
+	println("  --config PATH          Path to config file (default: .totalrecall.local)")
+	println("  --help, -h             Show this help message")
 	println("")
-	println("Configuration:")
-	println("  Set FATHOM_API_KEY environment variable or add it to .totalrecall.local")
-	println("  Set STRATA_API_BASE_URL to override Strata API URL (default: http://127.0.0.1:3939)")
-	println("  Set TOTALRECALL_RETRY_MAX_ATTEMPTS and TOTALRECALL_RETRY_BACKOFF_MS to tune retries")
-	println("  Set TOTALRECALL_FATHOM_REQUESTS_PER_SECOND to pace Fathom API calls")
-	println("  Set TOTALRECALL_LOG_FORMAT to text or json")
-	println("")
-	println("Example:")
+	println("Examples:")
 	println("  totalrecall fathom pull --since 2026-05-01 --limit 5")
-	println("  totalrecall fathom pull --dry-run --verbose")
+	println("  totalrecall config validate --config .totalrecall.local")
+	println("  totalrecall doctor --output json")
+	println("  totalrecall state inspect --limit 10")
+	println("  totalrecall state prune --before 2026-01-01 --dry-run")
 }
 
-# Convert a string limit to integer, with fallback
 func is_positive_integer_string(value) {
 	if value == "" {
 		return false
@@ -159,7 +246,6 @@ func is_positive_integer_string(value) {
 	return has_non_zero
 }
 
-# Validates limit and returns {ok, value, error}
 func parse_limit(raw_limit, default_value) {
 	if raw_limit == 0 || raw_limit == "0" || raw_limit == "" {
 		return {"ok": true, "value": default_value, "error": ""}
@@ -272,18 +358,36 @@ func parse_non_negative_int_setting(raw_value, default_value, setting_name) {
 
 	return {"ok": false, "value": default_value, "error": "Invalid " + setting_name + " value type. Use a non-negative integer."}
 }
+
 func classify_error_exit_code(error_text, fallback_code) {
 	err := to_string(error_text)
-	if str_contains(err, "Invalid JSON") || str_contains(err, "Unexpected") || str_contains(err, "No meetings array") {
+	if str_contains(err, "Invalid JSON") || str_contains(err, "Unexpected") || str_contains(err, "No meetings array") || str_contains(err, "could not be parsed") {
 		return EXIT_PARSE
 	}
-	if str_contains(err, "timeout") || str_contains(err, "timed out") || str_contains(err, "HTTP") || str_contains(err, "connection") || str_contains(err, "Connection") || str_contains(err, "dns") || str_contains(err, "DNS") {
+	if str_contains(err, "timeout") || str_contains(err, "timed out") || str_contains(err, "HTTP") || str_contains(err, "connection") || str_contains(err, "Connection") || str_contains(err, "dns") || str_contains(err, "DNS") || str_contains(err, "refused") {
 		return EXIT_NETWORK
 	}
-	if str_contains(err, "save sync state") || str_contains(err, "state lock") {
+	if str_contains(err, "save sync state") || str_contains(err, "state lock") || str_contains(err, "audit") || str_contains(err, "sync state") {
 		return EXIT_WRITE
 	}
 	return fallback_code
+}
+
+func classify_failure_category(error_text) {
+	exit_code := classify_error_exit_code(error_text, EXIT_WRITE)
+	if exit_code == EXIT_CONFIG {
+		return "config"
+	}
+	if exit_code == EXIT_NETWORK {
+		return "network"
+	}
+	if exit_code == EXIT_PARSE {
+		return "parse"
+	}
+	if exit_code == EXIT_WRITE {
+		return "write"
+	}
+	return "unknown"
 }
 
 func fail_and_exit(message, exit_code) {
@@ -302,7 +406,29 @@ func normalize_log_format(raw_value) {
 	return ""
 }
 
+func normalize_output_format(raw_value) {
+	value := lower(trim(to_string(raw_value)))
+	if value == "" {
+		return "text"
+	}
+	if value == "text" || value == "json" {
+		return value
+	}
+	return ""
+}
+
+func normalize_report_json_path(raw_value) {
+	return trim(to_string(raw_value))
+}
+
+func output_is_json(config) {
+	return dict_get_or(config, "output_format", "text") == "json"
+}
+
 func emit_structured_log(config, step, source_id, message, duration_ms) {
+	if output_is_json(config) {
+		return
+	}
 	if dict_get_or(config, "log_format", "text") != "json" {
 		return
 	}
@@ -321,10 +447,6 @@ func emit_structured_log(config, step, source_id, message, duration_ms) {
 	}))
 }
 
-func normalize_report_json_path(raw_value) {
-	return trim(to_string(raw_value))
-}
-
 func write_report_json(report_path, report_payload) {
 	if report_path == "" {
 		return true
@@ -338,160 +460,254 @@ func write_report_json(report_path, report_payload) {
 	}
 }
 
-# Main entry point
-func main() {
-	argv := args()
+func command_fail_and_exit(config, command_name, message, exit_code, extra_payload) {
+	if output_is_json(config) {
+		payload := {
+			"command": command_name,
+			"ok": false,
+			"exit_code": exit_code,
+			"error": message
+		}
+		if type(extra_payload) == "dict" {
+			payload_keys := keys(extra_payload)
+			i := 0
+			while i < len(payload_keys) {
+				key := payload_keys[i]
+				payload[key] := dict_get_or(extra_payload, key, null)
+				i := i + 1
+			}
+		}
+		println(to_json(payload))
+	} else {
+		println("Error: " + message)
+	}
+	exit(exit_code)
+}
 
-	cli_args := parse_cli_args(argv)
-
-	if cli_args["subcommand"] == "help" {
-		return
+func require_audit_event(config, event_type, event_fields) {
+	path := trim(to_string(dict_get_or(config, "audit_log_path", "")))
+	if path == "" {
+		return true
 	}
 
-	subcommand := cli_args["subcommand"]
+	ok := append_audit_event(path, event_type, event_fields)
+	if is_falseish(ok) {
+		command_fail_and_exit(config, dict_get_or(config, "command", ""), "Failed to append audit log event to " + path, EXIT_WRITE, {})
+	}
+	return true
+}
 
-	if subcommand != "fathom pull" && subcommand != "fathom" && str_contains(subcommand, "fathom") == false {
-		println("Unknown command. Use 'totalrecall fathom pull' to import Fathom meetings.")
-		println("Run 'totalrecall --help' for usage information.")
-		exit(EXIT_USAGE)
+func read_permission_mode(path) {
+	if path == "" || is_falseish(path_exists(path)) {
+		return ""
 	}
 
-	# Load configuration
-	config := load_config(cli_args["config_path"])
+	script := "stat -f '%Lp' " + shell_quote(path) + " 2>/dev/null || stat -c '%a' " + shell_quote(path) + " 2>/dev/null"
+	result := execute_status("sh -lc " + shell_quote(script))
+	if result.success != true {
+		return ""
+	}
+	return trim(to_string(result.stdout))
+}
 
+func permissions_are_restrictive(mode_text) {
+	mode := trim(to_string(mode_text))
+	if len(mode) < 2 {
+		return false
+	}
+	return substring(mode, len(mode) - 2, len(mode)) == "00"
+}
+
+func config_file_contains_secret_material(config_path) {
+	if config_path == "" || is_falseish(path_exists(config_path)) {
+		return false
+	}
+
+	try {
+		raw := read_file(config_path)
+		if str_contains(raw, "FATHOM_API_KEY=") || str_contains(raw, "STRATA_API_TOKEN=") || str_contains(raw, "TOTALRECALL_STATE_ENCRYPTION_KEY=") {
+			return true
+		}
+	} except err {
+		return false
+	}
+
+	return false
+}
+
+func path_parent_directory(path) {
+	text := trim(to_string(path))
+	if text == "" {
+		return ""
+	}
+
+	result := execute_status("sh -lc " + shell_quote("dirname " + shell_quote(text)))
+	if result.success != true {
+		return ""
+	}
+	return trim(to_string(result.stdout))
+}
+
+func path_is_writable(path) {
+	text := trim(to_string(path))
+	if text == "" {
+		return false
+	}
+	result := execute_status("sh -lc " + shell_quote("test -w " + shell_quote(text)))
+	return result.success == true
+}
+
+func normalize_runtime_config(config, cli_args, require_pull_secrets) {
 	limit_result := parse_limit(dict_get_or(config, "limit", 25), 25)
 	if is_falseish(dict_get_or(limit_result, "ok", false)) {
-		fail_and_exit(dict_get_or(limit_result, "error", "Invalid limit value"), EXIT_CONFIG)
+		return {"ok": false, "config": config, "error": dict_get_or(limit_result, "error", "Invalid limit value")}
 	}
 	config["limit"] := dict_get_or(limit_result, "value", 25)
 
 	retry_attempts_result := parse_positive_int_setting(dict_get_or(config, "retry_max_attempts", 3), 3, "TOTALRECALL_RETRY_MAX_ATTEMPTS")
 	if is_falseish(dict_get_or(retry_attempts_result, "ok", false)) {
-		fail_and_exit(dict_get_or(retry_attempts_result, "error", "Invalid retry attempts value"), EXIT_CONFIG)
+		return {"ok": false, "config": config, "error": dict_get_or(retry_attempts_result, "error", "Invalid retry attempts value")}
 	}
 	config["retry_max_attempts"] := dict_get_or(retry_attempts_result, "value", 3)
 
 	retry_backoff_result := parse_positive_int_setting(dict_get_or(config, "retry_backoff_ms", 100), 100, "TOTALRECALL_RETRY_BACKOFF_MS")
 	if is_falseish(dict_get_or(retry_backoff_result, "ok", false)) {
-		fail_and_exit(dict_get_or(retry_backoff_result, "error", "Invalid retry backoff value"), EXIT_CONFIG)
+		return {"ok": false, "config": config, "error": dict_get_or(retry_backoff_result, "error", "Invalid retry backoff value")}
 	}
 	config["retry_backoff_ms"] := dict_get_or(retry_backoff_result, "value", 100)
 
-	retry_jitter_result := parse_positive_int_setting(dict_get_or(config, "retry_jitter_ms", 25), 25, "TOTALRECALL_RETRY_JITTER_MS")
+	retry_jitter_result := parse_non_negative_int_setting(dict_get_or(config, "retry_jitter_ms", 25), 25, "TOTALRECALL_RETRY_JITTER_MS")
 	if is_falseish(dict_get_or(retry_jitter_result, "ok", false)) {
-		fail_and_exit(dict_get_or(retry_jitter_result, "error", "Invalid retry jitter value"), EXIT_CONFIG)
+		return {"ok": false, "config": config, "error": dict_get_or(retry_jitter_result, "error", "Invalid retry jitter value")}
 	}
 	config["retry_jitter_ms"] := dict_get_or(retry_jitter_result, "value", 25)
 
 	fathom_requests_per_second_result := parse_non_negative_int_setting(dict_get_or(config, "fathom_requests_per_second", 0), 0, "TOTALRECALL_FATHOM_REQUESTS_PER_SECOND")
 	if is_falseish(dict_get_or(fathom_requests_per_second_result, "ok", false)) {
-		fail_and_exit(dict_get_or(fathom_requests_per_second_result, "error", "Invalid requests per second value"), EXIT_CONFIG)
+		return {"ok": false, "config": config, "error": dict_get_or(fathom_requests_per_second_result, "error", "Invalid requests per second value")}
 	}
 	config["fathom_requests_per_second"] := dict_get_or(fathom_requests_per_second_result, "value", 0)
 
 	fathom_meetings_retry_result := parse_positive_int_setting(dict_get_or(config, "fathom_meetings_retry_max_attempts", config["retry_max_attempts"]), config["retry_max_attempts"], "TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS")
 	if is_falseish(dict_get_or(fathom_meetings_retry_result, "ok", false)) {
-		fail_and_exit(dict_get_or(fathom_meetings_retry_result, "error", "Invalid meetings retry attempts value"), EXIT_CONFIG)
+		return {"ok": false, "config": config, "error": dict_get_or(fathom_meetings_retry_result, "error", "Invalid meetings retry attempts value")}
 	}
 	config["fathom_meetings_retry_max_attempts"] := dict_get_or(fathom_meetings_retry_result, "value", config["retry_max_attempts"])
 
 	fathom_transcript_retry_result := parse_positive_int_setting(dict_get_or(config, "fathom_transcript_retry_max_attempts", config["retry_max_attempts"]), config["retry_max_attempts"], "TOTALRECALL_FATHOM_TRANSCRIPT_RETRY_MAX_ATTEMPTS")
 	if is_falseish(dict_get_or(fathom_transcript_retry_result, "ok", false)) {
-		fail_and_exit(dict_get_or(fathom_transcript_retry_result, "error", "Invalid transcript retry attempts value"), EXIT_CONFIG)
+		return {"ok": false, "config": config, "error": dict_get_or(fathom_transcript_retry_result, "error", "Invalid transcript retry attempts value")}
 	}
 	config["fathom_transcript_retry_max_attempts"] := dict_get_or(fathom_transcript_retry_result, "value", config["retry_max_attempts"])
 
 	strata_health_retry_result := parse_positive_int_setting(dict_get_or(config, "strata_health_retry_max_attempts", config["retry_max_attempts"]), config["retry_max_attempts"], "TOTALRECALL_STRATA_HEALTH_RETRY_MAX_ATTEMPTS")
 	if is_falseish(dict_get_or(strata_health_retry_result, "ok", false)) {
-		fail_and_exit(dict_get_or(strata_health_retry_result, "error", "Invalid health retry attempts value"), EXIT_CONFIG)
+		return {"ok": false, "config": config, "error": dict_get_or(strata_health_retry_result, "error", "Invalid health retry attempts value")}
 	}
 	config["strata_health_retry_max_attempts"] := dict_get_or(strata_health_retry_result, "value", config["retry_max_attempts"])
 
 	strata_note_retry_result := parse_positive_int_setting(dict_get_or(config, "strata_note_retry_max_attempts", config["retry_max_attempts"]), config["retry_max_attempts"], "TOTALRECALL_STRATA_NOTE_RETRY_MAX_ATTEMPTS")
 	if is_falseish(dict_get_or(strata_note_retry_result, "ok", false)) {
-		fail_and_exit(dict_get_or(strata_note_retry_result, "error", "Invalid note retry attempts value"), EXIT_CONFIG)
+		return {"ok": false, "config": config, "error": dict_get_or(strata_note_retry_result, "error", "Invalid note retry attempts value")}
 	}
 	config["strata_note_retry_max_attempts"] := dict_get_or(strata_note_retry_result, "value", config["retry_max_attempts"])
 
 	fathom_meetings_timeout_result := parse_positive_int_setting(dict_get_or(config, "fathom_meetings_timeout_ms", 30000), 30000, "TOTALRECALL_FATHOM_MEETINGS_TIMEOUT_MS")
 	if is_falseish(dict_get_or(fathom_meetings_timeout_result, "ok", false)) {
-		fail_and_exit(dict_get_or(fathom_meetings_timeout_result, "error", "Invalid meetings timeout value"), EXIT_CONFIG)
+		return {"ok": false, "config": config, "error": dict_get_or(fathom_meetings_timeout_result, "error", "Invalid meetings timeout value")}
 	}
 	config["fathom_meetings_timeout_ms"] := dict_get_or(fathom_meetings_timeout_result, "value", 30000)
 
 	fathom_transcript_timeout_result := parse_positive_int_setting(dict_get_or(config, "fathom_transcript_timeout_ms", 30000), 30000, "TOTALRECALL_FATHOM_TRANSCRIPT_TIMEOUT_MS")
 	if is_falseish(dict_get_or(fathom_transcript_timeout_result, "ok", false)) {
-		fail_and_exit(dict_get_or(fathom_transcript_timeout_result, "error", "Invalid transcript timeout value"), EXIT_CONFIG)
+		return {"ok": false, "config": config, "error": dict_get_or(fathom_transcript_timeout_result, "error", "Invalid transcript timeout value")}
 	}
 	config["fathom_transcript_timeout_ms"] := dict_get_or(fathom_transcript_timeout_result, "value", 30000)
 
 	strata_health_timeout_result := parse_positive_int_setting(dict_get_or(config, "strata_health_timeout_ms", 5000), 5000, "TOTALRECALL_STRATA_HEALTH_TIMEOUT_MS")
 	if is_falseish(dict_get_or(strata_health_timeout_result, "ok", false)) {
-		fail_and_exit(dict_get_or(strata_health_timeout_result, "error", "Invalid health timeout value"), EXIT_CONFIG)
+		return {"ok": false, "config": config, "error": dict_get_or(strata_health_timeout_result, "error", "Invalid health timeout value")}
 	}
 	config["strata_health_timeout_ms"] := dict_get_or(strata_health_timeout_result, "value", 5000)
 
 	strata_note_timeout_result := parse_positive_int_setting(dict_get_or(config, "strata_note_timeout_ms", 10000), 10000, "TOTALRECALL_STRATA_NOTE_TIMEOUT_MS")
 	if is_falseish(dict_get_or(strata_note_timeout_result, "ok", false)) {
-		fail_and_exit(dict_get_or(strata_note_timeout_result, "error", "Invalid note timeout value"), EXIT_CONFIG)
+		return {"ok": false, "config": config, "error": dict_get_or(strata_note_timeout_result, "error", "Invalid note timeout value")}
 	}
 	config["strata_note_timeout_ms"] := dict_get_or(strata_note_timeout_result, "value", 10000)
 
 	log_format := normalize_log_format(dict_get_or(config, "log_format", "text"))
 	if log_format == "" {
-		fail_and_exit("Invalid TOTALRECALL_LOG_FORMAT value. Use text or json.", EXIT_CONFIG)
+		return {"ok": false, "config": config, "error": "Invalid TOTALRECALL_LOG_FORMAT value. Use text or json."}
 	}
 	config["log_format"] := log_format
 
-	# Override with CLI flags
-	if cli_args["verbose"] == true {
+	output_format := normalize_output_format(dict_get_or(cli_args, "output_format", ""))
+	if output_format == "" {
+		return {"ok": false, "config": config, "error": "Invalid --output value. Use text or json."}
+	}
+	config["output_format"] := output_format
+
+	if dict_get_or(cli_args, "verbose", false) == true {
 		config["verbose"] := true
 	}
-	if cli_args["dry_run"] == true {
+	if dict_get_or(cli_args, "dry_run", false) == true {
 		config["dry_run"] := true
 	}
-	if cli_args["force"] == true {
+	if dict_get_or(cli_args, "force", false) == true {
 		config["force"] := true
 	}
-	if cli_args["since"] != "" {
-		config["since"] := cli_args["since"]
+	if dict_get_or(cli_args, "plan_mode", false) == true {
+		config["dry_run"] := true
+		config["plan_mode"] := true
 	}
-	if cli_args["include_summary"] == true {
+	if dict_get_or(cli_args, "since", "") != "" {
+		config["since"] := dict_get_or(cli_args, "since", "")
+	}
+	if dict_get_or(cli_args, "include_summary", false) == true {
 		config["include_summary"] := true
 	}
-	if cli_args["include_action_items"] == true {
+	if dict_get_or(cli_args, "include_action_items", false) == true {
 		config["include_action_items"] := true
 	}
-	if cli_args["log_format"] != "" {
-		override_log_format := normalize_log_format(cli_args["log_format"])
+	if dict_get_or(cli_args, "log_format", "") != "" {
+		override_log_format := normalize_log_format(dict_get_or(cli_args, "log_format", ""))
 		if override_log_format == "" {
-			fail_and_exit("Invalid --log-format value. Use text or json.", EXIT_CONFIG)
+			return {"ok": false, "config": config, "error": "Invalid --log-format value. Use text or json."}
 		}
 		config["log_format"] := override_log_format
 	}
-	if cli_args["report_json_path"] != "" {
-		config["report_json_path"] := normalize_report_json_path(cli_args["report_json_path"])
+	if dict_get_or(cli_args, "report_json_path", "") != "" {
+		config["report_json_path"] := normalize_report_json_path(dict_get_or(cli_args, "report_json_path", ""))
 	}
 
-	config["run_id"] := "run_" + to_string(time())
-	run_started_ms := time()
-
-	limit_val := cli_args["limit"]
+	limit_val := dict_get_or(cli_args, "limit", 0)
 	if limit_val != 0 && limit_val != "0" {
-		limit_result := parse_limit(limit_val, 25)
-		if is_falseish(dict_get_or(limit_result, "ok", false)) {
-			fail_and_exit(dict_get_or(limit_result, "error", "Invalid limit value"), EXIT_CONFIG)
+		limit_override := parse_limit(limit_val, 25)
+		if is_falseish(dict_get_or(limit_override, "ok", false)) {
+			return {"ok": false, "config": config, "error": dict_get_or(limit_override, "error", "Invalid limit value")}
 		}
-		config["limit"] := dict_get_or(limit_result, "value", 25)
+		config["limit"] := dict_get_or(limit_override, "value", 25)
 	}
 
-	# Add extra CLI tags to config tags
-	if len(cli_args["tags"]) > 0 {
-		existing_tags := config["tags"]
+	max_failures_result := parse_non_negative_int_setting(dict_get_or(cli_args, "max_failures", ""), 0, "--max-failures")
+	if is_falseish(dict_get_or(max_failures_result, "ok", false)) {
+		return {"ok": false, "config": config, "error": dict_get_or(max_failures_result, "error", "Invalid --max-failures value")}
+	}
+	config["max_failures"] := dict_get_or(max_failures_result, "value", 0)
+
+	if output_is_json(config) && dict_get_or(config, "log_format", "text") == "json" {
+		return {"ok": false, "config": config, "error": "Cannot combine --output json with --log-format json on stdout."}
+	}
+	if output_is_json(config) {
+		config["verbose"] := false
+	}
+
+	if len(dict_get_or(cli_args, "tags", [])) > 0 {
+		existing_tags := dict_get_or(config, "tags", [])
 		ti := 0
-		while ti < len(cli_args["tags"]) {
-			tag := cli_args["tags"][ti]
-			# Avoid duplicates
+		while ti < len(dict_get_or(cli_args, "tags", [])) {
+			tag := dict_get_or(cli_args, "tags", [])[ti]
 			already_present := false
 			ei := 0
 			while ei < len(existing_tags) {
@@ -508,57 +724,510 @@ func main() {
 		config["tags"] := existing_tags
 	}
 
-	verbose := config["verbose"]
-	dry_run := config["dry_run"]
-	force := config["force"]
+	config["run_id"] := "run_" + to_string(time())
 
-	# Validate required config
-	validation_error := validate_config(config)
-	if validation_error != "" {
-		fail_and_exit(validation_error, EXIT_CONFIG)
+	if has_key(config, "_config_error") == 1 {
+		config_error := dict_get_or(config, "_config_error", "")
+		if config_error != "" {
+			return {"ok": false, "config": config, "error": config_error}
+		}
 	}
+
+	if is_trueish(config_flag_enabled(dict_get_or(config, "state_encryption_enabled", false))) && trim(to_string(dict_get_or(config, "state_encryption_key", ""))) == "" {
+		return {"ok": false, "config": config, "error": "State encryption is enabled, but no TOTALRECALL_STATE_ENCRYPTION_KEY was provided directly or via keychain"}
+	}
+
+	if require_pull_secrets {
+		validation_error := validate_config(config)
+		if validation_error != "" {
+			return {"ok": false, "config": config, "error": validation_error}
+		}
+	}
+
+	return {"ok": true, "config": config, "error": ""}
+}
+
+func build_crypto_options(config) {
+	return {
+		"enabled": dict_get_or(config, "state_encryption_enabled", false),
+		"key": dict_get_or(config, "state_encryption_key", "")
+	}
+}
+
+func append_check(checks, status, name, message) {
+	return push(checks, {
+		"status": status,
+		"name": name,
+		"message": message
+	})
+}
+
+func render_status_label(status) {
+	if status == "ok" {
+		return "OK"
+	}
+	if status == "warning" {
+		return "WARN"
+	}
+	if status == "error" {
+		return "ERR"
+	}
+	return "SKIP"
+}
+
+func describe_strata_diagnostic(diag) {
+	status := to_string(dict_get_or(diag, "status", 0))
+	classification := trim(to_string(dict_get_or(diag, "classification", "network")))
+	action := trim(to_string(dict_get_or(diag, "action", "")))
+	preview := trim(to_string(dict_get_or(diag, "preview", "")))
+	err := trim(to_string(dict_get_or(diag, "error", "")))
+
+	message := "Strata /health returned status=" + status + " (" + classification + ")"
+	if err != "" {
+		message := err
+	}
+	if preview != "" {
+		message := message + ": " + preview
+	}
+	if action != "" {
+		message := message + ". " + action
+	}
+	return message
+}
+
+func run_diagnostics_command(config, cli_args, command_name) {
+	normalized := normalize_runtime_config(config, cli_args, false)
+	output_config := dict_get_or(normalized, "config", config)
+	output_config["command"] := command_name
+	checks := []
+	errors := []
+	warnings := []
+
+	if is_falseish(dict_get_or(normalized, "ok", false)) {
+		err := dict_get_or(normalized, "error", "Invalid configuration")
+		checks := append_check(checks, "error", "config-parse", err)
+		errors := push(errors, err)
+	} else {
+		config := output_config
+		output_config := config
+	}
+
+	config_path := trim(to_string(dict_get_or(output_config, "_config_path", "")))
+	if config_path == "" {
+		checks := append_check(checks, "warning", "config-file", "No local config file resolved; using environment variables and defaults.")
+		warnings := push(warnings, "No local config file resolved; using environment variables and defaults.")
+	} else {
+		checks := append_check(checks, "ok", "config-file", "Resolved config file: " + config_path)
+
+		mode := read_permission_mode(config_path)
+		if mode == "" {
+			checks := append_check(checks, "warning", "config-permissions", "Could not determine config file permissions for " + config_path)
+			warnings := push(warnings, "Could not determine config file permissions for " + config_path)
+		} else if is_trueish(config_file_contains_secret_material(config_path)) && is_falseish(permissions_are_restrictive(mode)) {
+			message := "Config file contains secrets but permissions are too open (mode " + mode + "). Prefer chmod 600."
+			checks := append_check(checks, "error", "config-permissions", message)
+			errors := push(errors, message)
+		} else {
+			checks := append_check(checks, "ok", "config-permissions", "Config file permissions look acceptable (mode " + mode + ").")
+		}
+	}
+
+	base_validation_error := validate_config(output_config)
+	if base_validation_error != "" {
+		checks := append_check(checks, "error", "required-settings", base_validation_error)
+		errors := push(errors, base_validation_error)
+	} else {
+		checks := append_check(checks, "ok", "required-settings", "Required Fathom and state encryption settings are present.")
+	}
+
+	if is_trueish(config_flag_enabled(dict_get_or(output_config, "use_keychain", false))) {
+		keychain_command := trim(to_string(dict_get_or(output_config, "keychain_command", "security")))
+		probe := execute_status("sh -lc " + shell_quote("command -v " + shell_quote(keychain_command) + " >/dev/null 2>&1"))
+		if probe.success == true {
+			checks := append_check(checks, "ok", "keychain", "Keychain command available: " + keychain_command)
+		} else {
+			message := "Keychain integration enabled, but command was not found: " + keychain_command
+			checks := append_check(checks, "error", "keychain", message)
+			errors := push(errors, message)
+		}
+	} else {
+		checks := append_check(checks, "warning", "keychain", "Keychain integration is disabled; secrets must come from env or config file.")
+		warnings := push(warnings, "Keychain integration is disabled; secrets must come from env or config file.")
+	}
+
+	state_path := trim(to_string(dict_get_or(output_config, "state_path", "")))
+	if state_path == "" {
+		message := "State path is empty."
+		checks := append_check(checks, "error", "state-path", message)
+		errors := push(errors, message)
+	} else {
+		checks := append_check(checks, "ok", "state-path", "State path: " + state_path)
+		state_parent := path_parent_directory(state_path)
+		if state_parent != "" && is_falseish(path_is_writable(state_parent)) && is_falseish(path_exists(state_path)) {
+			message := "State directory is not writable: " + state_parent
+			checks := append_check(checks, "error", "state-directory", message)
+			errors := push(errors, message)
+		}
+		state_result := load_state_result(state_path, build_crypto_options(output_config))
+		if is_trueish(dict_get_or(state_result, "ok", false)) {
+			state := dict_get_or(state_result, "state", {"imports": {}})
+			checks := append_check(checks, "ok", "state-read", "Sync state is readable with " + to_string(len(keys(dict_get_or(state, "imports", {})))) + " tracked imports.")
+		} else {
+			message := dict_get_or(state_result, "error", "Failed to read sync state")
+			checks := append_check(checks, "error", "state-read", message)
+			errors := push(errors, message)
+		}
+	}
+
+	audit_log_path := trim(to_string(dict_get_or(output_config, "audit_log_path", "")))
+	if audit_log_path == "" {
+		checks := append_check(checks, "warning", "audit-log", "Audit logging is disabled.")
+		warnings := push(warnings, "Audit logging is disabled.")
+	} else {
+		audit_parent := path_parent_directory(audit_log_path)
+		if audit_parent == "" || is_falseish(path_is_writable(audit_parent)) {
+			message := "Audit log parent directory is not writable: " + audit_parent
+			checks := append_check(checks, "error", "audit-log", message)
+			errors := push(errors, message)
+		} else {
+			checks := append_check(checks, "ok", "audit-log", "Audit log path is configured and writable: " + audit_log_path)
+		}
+	}
+
+	if len(errors) == 0 {
+		diag := diagnose_strata_health_with_retry_settings(
+			dict_get_or(output_config, "strata_api_base_url", "http://127.0.0.1:3939"),
+			dict_get_or(output_config, "strata_api_token", ""),
+			dict_get_or(output_config, "strata_health_retry_max_attempts", dict_get_or(output_config, "retry_max_attempts", 3)),
+			dict_get_or(output_config, "retry_backoff_ms", 100),
+			dict_get_or(output_config, "strata_health_timeout_ms", 5000),
+			dict_get_or(output_config, "retry_jitter_ms", 25)
+		)
+		if is_trueish(dict_get_or(diag, "ok", false)) {
+			checks := append_check(checks, "ok", "strata-health", "Strata destination is reachable.")
+		} else {
+			message := describe_strata_diagnostic(diag)
+			checks := append_check(checks, "error", "strata-health", message)
+			errors := push(errors, message)
+		}
+	} else {
+		checks := append_check(checks, "skipped", "strata-health", "Skipped network preflight until local config issues are resolved.")
+	}
+
+	payload := {
+		"command": command_name,
+		"ok": len(errors) == 0,
+		"errors": errors,
+		"warnings": warnings,
+		"checks": checks,
+		"config": {
+			"config_path": config_path,
+			"state_path": state_path,
+			"strata_api_base_url": dict_get_or(output_config, "strata_api_base_url", ""),
+			"fathom_api_key": mask_api_key(dict_get_or(output_config, "fathom_api_key", "")),
+			"strata_api_token": mask_api_key(dict_get_or(output_config, "strata_api_token", "")),
+			"use_keychain": config_flag_enabled(dict_get_or(output_config, "use_keychain", false)),
+			"state_encryption_enabled": config_flag_enabled(dict_get_or(output_config, "state_encryption_enabled", false)),
+			"audit_log_path": audit_log_path
+		}
+	}
+
+	require_audit_event(output_config, "diagnostics_completed", {
+		"run_id": dict_get_or(output_config, "run_id", ""),
+		"command": command_name,
+		"ok": len(errors) == 0,
+		"error_count": len(errors),
+		"warning_count": len(warnings)
+	})
+
+	if output_is_json(output_config) {
+		println(to_json(payload))
+	} else {
+		println("TotalRecall " + command_name)
+		println("")
+		i := 0
+		while i < len(checks) {
+			check := checks[i]
+			println("[" + render_status_label(dict_get_or(check, "status", "skipped")) + "] " + dict_get_or(check, "name", "check") + ": " + dict_get_or(check, "message", ""))
+			i := i + 1
+		}
+		println("")
+		if len(errors) == 0 {
+			println("Configuration looks ready.")
+		} else {
+			println("Found " + to_string(len(errors)) + " blocking issue(s).")
+		}
+	}
+
+	if len(errors) > 0 {
+		exit(EXIT_CONFIG)
+	}
+	exit(EXIT_OK)
+}
+
+func state_inspect_entries(state, limit_value) {
+	imports_map := dict_get_or(state, "imports", {})
+	import_keys := keys(imports_map)
+	entries := []
+	i := 0
+	while i < len(import_keys) {
+		key := import_keys[i]
+		entry := dict_get_or(imports_map, key, {})
+		entries := push(entries, {
+			"import_key": key,
+			"source": dict_get_or(entry, "source", ""),
+			"source_id": dict_get_or(entry, "source_id", ""),
+			"title": dict_get_or(entry, "title", ""),
+			"imported_at": dict_get_or(entry, "imported_at", ""),
+			"destination": dict_get_or(entry, "destination", ""),
+			"note_id": dict_get_or(entry, "note_id", "")
+		})
+		i := i + 1
+	}
+
+	if limit_value <= 0 || len(entries) <= limit_value {
+		return entries
+	}
+
+	trimmed := []
+	i := 0
+	while i < limit_value {
+		trimmed := push(trimmed, entries[i])
+		i := i + 1
+	}
+	return trimmed
+}
+
+func run_state_inspect_command(config, cli_args) {
+	normalized := normalize_runtime_config(config, cli_args, false)
+	config := dict_get_or(normalized, "config", config)
+	config["command"] := "state inspect"
+	if is_falseish(dict_get_or(normalized, "ok", false)) {
+		command_fail_and_exit(config, "state inspect", dict_get_or(normalized, "error", "Invalid configuration"), EXIT_CONFIG, {})
+	}
+
+	result := load_state_result(dict_get_or(config, "state_path", ""), build_crypto_options(config))
+	if is_falseish(dict_get_or(result, "ok", false)) {
+		err := dict_get_or(result, "error", "Failed to read sync state")
+		command_fail_and_exit(config, "state inspect", err, classify_error_exit_code(err, EXIT_WRITE), {})
+	}
+
+	state := dict_get_or(result, "state", {"imports": {}})
+	entries := state_inspect_entries(state, dict_get_or(config, "limit", 25))
+	payload := {
+		"command": "state inspect",
+		"ok": true,
+		"state_path": dict_get_or(config, "state_path", ""),
+		"encrypted": config_flag_enabled(dict_get_or(config, "state_encryption_enabled", false)),
+		"import_count": len(keys(dict_get_or(state, "imports", {}))),
+		"entries": entries
+	}
+
+	if output_is_json(config) {
+		println(to_json(payload))
+	} else {
+		println("State path: " + dict_get_or(config, "state_path", ""))
+		println("Tracked imports: " + to_string(payload["import_count"]))
+		println("")
+		i := 0
+		while i < len(entries) {
+			entry := entries[i]
+			println("- " + dict_get_or(entry, "import_key", "") + " :: " + dict_get_or(entry, "title", "") + " :: " + dict_get_or(entry, "imported_at", ""))
+			i := i + 1
+		}
+	}
+
+	exit(EXIT_OK)
+}
+
+func imported_before_cutoff(imported_at, cutoff_date) {
+	text := trim(to_string(imported_at))
+	if len(text) < 10 {
+		return false
+	}
+	date_part := substring(text, 0, 10)
+	return date_part < cutoff_date
+}
+
+func run_state_prune_command(config, cli_args) {
+	normalized := normalize_runtime_config(config, cli_args, false)
+	config := dict_get_or(normalized, "config", config)
+	config["command"] := "state prune"
+	if is_falseish(dict_get_or(normalized, "ok", false)) {
+		command_fail_and_exit(config, "state prune", dict_get_or(normalized, "error", "Invalid configuration"), EXIT_CONFIG, {})
+	}
+
+	cutoff := trim(to_string(dict_get_or(cli_args, "before", "")))
+	if len(cutoff) != 10 {
+		command_fail_and_exit(config, "state prune", "State prune requires --before YYYY-MM-DD.", EXIT_USAGE, {})
+	}
+
+	result := load_state_result(dict_get_or(config, "state_path", ""), build_crypto_options(config))
+	if is_falseish(dict_get_or(result, "ok", false)) {
+		err := dict_get_or(result, "error", "Failed to read sync state")
+		command_fail_and_exit(config, "state prune", err, classify_error_exit_code(err, EXIT_WRITE), {})
+	}
+
+	state := dict_get_or(result, "state", {"imports": {}})
+	imports_map := dict_get_or(state, "imports", {})
+	import_keys := keys(imports_map)
+	kept := {}
+	pruned := []
+	i := 0
+	while i < len(import_keys) {
+		key := import_keys[i]
+		entry := dict_get_or(imports_map, key, {})
+		if is_trueish(imported_before_cutoff(dict_get_or(entry, "imported_at", ""), cutoff)) {
+			pruned := push(pruned, {
+				"import_key": key,
+				"title": dict_get_or(entry, "title", ""),
+				"imported_at": dict_get_or(entry, "imported_at", "")
+			})
+		} else {
+			kept[key] := entry
+		}
+		i := i + 1
+	}
+
+	payload := {
+		"command": "state prune",
+		"ok": true,
+		"dry_run": dict_get_or(config, "dry_run", false),
+		"before": cutoff,
+		"pruned_count": len(pruned),
+		"remaining_count": len(keys(kept)),
+		"pruned": pruned
+	}
+
+	if is_falseish(dict_get_or(config, "dry_run", false)) {
+		state["imports"] := kept
+		saved := save_state_with_lock_and_crypto_options(
+			dict_get_or(config, "state_path", ""),
+			state,
+			{},
+			build_crypto_options(config)
+		)
+		if is_falseish(saved) {
+			command_fail_and_exit(config, "state prune", "Failed to save pruned sync state.", EXIT_WRITE, payload)
+		}
+		require_audit_event(config, "state_pruned", {
+			"run_id": dict_get_or(config, "run_id", ""),
+			"before": cutoff,
+			"pruned_count": len(pruned),
+			"remaining_count": len(keys(kept))
+		})
+	}
+
+	if output_is_json(config) {
+		println(to_json(payload))
+	} else {
+		if dict_get_or(config, "dry_run", false) {
+			println("State prune dry run complete.")
+		} else {
+			println("State prune complete.")
+		}
+		println("Pruned entries: " + to_string(len(pruned)))
+		println("Remaining entries: " + to_string(len(keys(kept))))
+	}
+
+	exit(EXIT_OK)
+}
+
+func build_empty_report(config, status_value, dry_run, duration_ms) {
+	return {
+		"command": "fathom pull",
+		"run_id": dict_get_or(config, "run_id", ""),
+		"status": status_value,
+		"dry_run": dry_run,
+		"duration_ms": duration_ms,
+		"counts": {
+			"fetched_artifacts": 0,
+			"imported": 0,
+			"updated_in_place": 0,
+			"skipped_duplicates": 0,
+			"missing_transcripts": 0,
+			"failed": 0
+		},
+		"plan": {
+			"would_import": [],
+			"would_update_in_place": [],
+			"would_skip_duplicates": [],
+			"would_skip_no_transcript": []
+		},
+		"errors": []
+	}
+}
+
+func run_fathom_pull_command(config, cli_args) {
+	normalized := normalize_runtime_config(config, cli_args, true)
+	config := dict_get_or(normalized, "config", config)
+	config["command"] := "fathom pull"
+	if is_falseish(dict_get_or(normalized, "ok", false)) {
+		command_fail_and_exit(config, "fathom pull", dict_get_or(normalized, "error", "Invalid configuration"), EXIT_CONFIG, {})
+	}
+
+	verbose := dict_get_or(config, "verbose", false)
+	dry_run := dict_get_or(config, "dry_run", false)
+	force := dict_get_or(config, "force", false)
+	run_started_ms := time()
 
 	if verbose {
 		println("TotalRecall v0.1.0")
-		println("API key: " + mask_api_key(config["fathom_api_key"]))
-		println("Strata: " + config["strata_api_base_url"])
-		println("State: " + config["state_path"])
-		println("Retry: attempts=" + to_string(config["retry_max_attempts"]) + ", backoff_ms=" + to_string(config["retry_backoff_ms"]))
-		println("Fathom pacing: requests_per_second=" + to_string(config["fathom_requests_per_second"]))
+		println("API key: " + mask_api_key(dict_get_or(config, "fathom_api_key", "")))
+		println("Strata: " + dict_get_or(config, "strata_api_base_url", ""))
+		println("State: " + dict_get_or(config, "state_path", ""))
+		println("Retry: attempts=" + to_string(dict_get_or(config, "retry_max_attempts", 3)) + ", backoff_ms=" + to_string(dict_get_or(config, "retry_backoff_ms", 100)) + ", jitter_ms=" + to_string(dict_get_or(config, "retry_jitter_ms", 25)))
+		println("Fathom pacing: requests_per_second=" + to_string(dict_get_or(config, "fathom_requests_per_second", 0)))
 		if dry_run {
-			println("Mode: DRY RUN (no notes will be created)")
+			println("Mode: DRY RUN")
 		}
 		if force {
-			println("Mode: FORCE (re-import enabled)")
+			println("Mode: FORCE")
 		}
 		println("")
 	}
 
+	require_audit_event(config, "run_started", {
+		"run_id": dict_get_or(config, "run_id", ""),
+		"command": "fathom pull",
+		"dry_run": dry_run,
+		"force": force,
+		"state_path": dict_get_or(config, "state_path", "")
+	})
 	emit_structured_log(config, "run_start", "", "TotalRecall run started", 0)
 
-	# Check Strata connectivity (skip in dry-run if we won't write anyway)
 	if is_falseish(dry_run) {
 		health_start_ms := time()
 		if verbose {
 			println("Checking Strata connectivity...")
 		}
 
-		health := check_strata_health_with_retry_settings(
-			config["strata_api_base_url"],
-			config["strata_api_token"],
-			config["strata_health_retry_max_attempts"],
-			config["retry_backoff_ms"],
-			config["strata_health_timeout_ms"],
-			config["retry_jitter_ms"]
+		diag := diagnose_strata_health_with_retry_settings(
+			dict_get_or(config, "strata_api_base_url", ""),
+			dict_get_or(config, "strata_api_token", ""),
+			dict_get_or(config, "strata_health_retry_max_attempts", dict_get_or(config, "retry_max_attempts", 3)),
+			dict_get_or(config, "retry_backoff_ms", 100),
+			dict_get_or(config, "strata_health_timeout_ms", 5000),
+			dict_get_or(config, "retry_jitter_ms", 25)
 		)
-		if is_falseish(dict_get_or(health, "ok", false)) {
-			err := dict_get_or(health, "error", "Strata not reachable")
-			println("Error: " + err)
+		if is_falseish(dict_get_or(diag, "ok", false)) {
+			err := describe_strata_diagnostic(diag)
 			emit_structured_log(config, "strata_health", "", err, time() - health_start_ms)
-			println("Make sure Strata is running before importing. Start Strata and try again.")
-			exit(EXIT_NETWORK)
+			require_audit_event(config, "destination_preflight_failed", {
+				"run_id": dict_get_or(config, "run_id", ""),
+				"classification": dict_get_or(diag, "classification", "network"),
+				"status": dict_get_or(diag, "status", 0),
+				"error": err
+			})
+			command_fail_and_exit(config, "fathom pull", err, EXIT_NETWORK, {
+				"diagnostic": diag
+			})
 		}
 		emit_structured_log(config, "strata_health", "", "Strata is reachable", time() - health_start_ms)
+		require_audit_event(config, "destination_preflight_ok", {
+			"run_id": dict_get_or(config, "run_id", ""),
+			"status": dict_get_or(diag, "status", 200)
+		})
 
 		if verbose {
 			println("Strata is reachable.")
@@ -566,90 +1235,90 @@ func main() {
 		}
 	}
 
-	# Load sync state
-	state := load_state(config["state_path"])
+	state_result := load_state_result(dict_get_or(config, "state_path", ""), build_crypto_options(config))
+	if is_falseish(dict_get_or(state_result, "ok", false)) {
+		err := dict_get_or(state_result, "error", "Failed to read sync state")
+		command_fail_and_exit(config, "fathom pull", err, classify_error_exit_code(err, EXIT_WRITE), {})
+	}
+	state := dict_get_or(state_result, "state", {"imports": {}})
 	emit_structured_log(config, "state_load", "", "Sync state loaded", 0)
 	if verbose {
-		println("Sync state loaded: " + to_string(len(keys(state["imports"]))) + " previous imports tracked.")
+		println("Sync state loaded: " + to_string(len(keys(dict_get_or(state, "imports", {})))) + " previous imports tracked.")
 		println("")
 	}
 
-	# Build fetch options
 	fetch_options := {
-		"limit": config["limit"],
-		"since": config["since"],
+		"limit": dict_get_or(config, "limit", 25),
+		"since": dict_get_or(config, "since", ""),
 		"verbose": verbose,
-		"include_summary": config["include_summary"],
-		"include_action_items": config["include_action_items"],
-		"tags": config["tags"],
-		"fathom_api_base": config["fathom_api_base"],
-		"retry_max_attempts": config["retry_max_attempts"],
-		"retry_backoff_ms": config["retry_backoff_ms"],
-		"retry_jitter_ms": config["retry_jitter_ms"],
-		"fathom_requests_per_second": config["fathom_requests_per_second"],
-		"fathom_meetings_retry_max_attempts": config["fathom_meetings_retry_max_attempts"],
-		"fathom_transcript_retry_max_attempts": config["fathom_transcript_retry_max_attempts"],
-		"fathom_meetings_timeout_ms": config["fathom_meetings_timeout_ms"],
-		"fathom_transcript_timeout_ms": config["fathom_transcript_timeout_ms"]
+		"include_summary": dict_get_or(config, "include_summary", false),
+		"include_action_items": dict_get_or(config, "include_action_items", false),
+		"tags": dict_get_or(config, "tags", []),
+		"fathom_api_base": dict_get_or(config, "fathom_api_base", ""),
+		"retry_max_attempts": dict_get_or(config, "retry_max_attempts", 3),
+		"retry_backoff_ms": dict_get_or(config, "retry_backoff_ms", 100),
+		"retry_jitter_ms": dict_get_or(config, "retry_jitter_ms", 25),
+		"fathom_requests_per_second": dict_get_or(config, "fathom_requests_per_second", 0),
+		"fathom_meetings_retry_max_attempts": dict_get_or(config, "fathom_meetings_retry_max_attempts", 3),
+		"fathom_transcript_retry_max_attempts": dict_get_or(config, "fathom_transcript_retry_max_attempts", 3),
+		"fathom_meetings_timeout_ms": dict_get_or(config, "fathom_meetings_timeout_ms", 30000),
+		"fathom_transcript_timeout_ms": dict_get_or(config, "fathom_transcript_timeout_ms", 30000)
 	}
 
-	# Step 1: Pull meetings from Fathom
 	if verbose {
 		since_msg := ""
-		if config["since"] != "" {
-			since_msg := " since " + config["since"]
+		if dict_get_or(config, "since", "") != "" {
+			since_msg := " since " + dict_get_or(config, "since", "")
 		}
-		println("Fetching Fathom meetings" + since_msg + " (limit: " + to_string(config["limit"]) + ")...")
+		println("Fetching Fathom meetings" + since_msg + " (limit: " + to_string(dict_get_or(config, "limit", 25)) + ")...")
 	}
 
-	result := pull_meetings(config["fathom_api_key"], fetch_options)
+	result := pull_meetings(dict_get_or(config, "fathom_api_key", ""), fetch_options)
 	emit_structured_log(config, "fathom_pull", "", "Fathom meetings fetched", 0)
-
 	if is_falseish(dict_get_or(result, "ok", false)) {
 		error_msg := dict_get_or(result, "error", "Unknown error")
-		report_payload := {
-			"run_id": config["run_id"],
-			"status": "failed",
-			"dry_run": dry_run,
-			"duration_ms": time() - run_started_ms,
-			"counts": {
-				"imported": 0,
-				"updated_in_place": 0,
-				"skipped_duplicates": 0,
-				"missing_transcripts": 0,
-				"failed": 1
-			},
-			"errors": [{"scope": "fathom_pull", "source_id": "", "error": error_msg}]
-		}
+		report_payload := build_empty_report(config, "failed", dry_run, time() - run_started_ms)
+		report_payload["errors"] := [{
+			"scope": "fathom_pull",
+			"source_id": "",
+			"category": classify_failure_category(error_msg),
+			"error": error_msg
+		}]
 		if is_falseish(write_report_json(dict_get_or(config, "report_json_path", ""), report_payload)) {
-			fail_and_exit("Failed to write run report JSON.", EXIT_WRITE)
+			command_fail_and_exit(config, "fathom pull", "Failed to write run report JSON.", EXIT_WRITE, {})
 		}
-		fail_and_exit(error_msg, classify_error_exit_code(error_msg, EXIT_NETWORK))
+		require_audit_event(config, "run_failed", {
+			"run_id": dict_get_or(config, "run_id", ""),
+			"scope": "fathom_pull",
+			"category": classify_failure_category(error_msg),
+			"error": error_msg
+		})
+		command_fail_and_exit(config, "fathom pull", error_msg, classify_error_exit_code(error_msg, EXIT_NETWORK), {
+			"report": report_payload
+		})
 	}
 
 	artifacts := dict_get_or(result, "artifacts", [])
 	missing_transcripts := dict_get_or(result, "missing_transcripts", 0)
-
 	if len(artifacts) == 0 {
-		println("No meetings found.")
-		report_payload := {
-			"run_id": config["run_id"],
-			"status": "success",
-			"dry_run": dry_run,
-			"duration_ms": time() - run_started_ms,
-			"counts": {
-				"imported": 0,
-				"updated_in_place": 0,
-				"skipped_duplicates": 0,
-				"missing_transcripts": missing_transcripts,
-				"failed": 0
-			},
-			"errors": []
-		}
+		report_payload := build_empty_report(config, "success", dry_run, time() - run_started_ms)
+		report_payload["counts"]["missing_transcripts"] := missing_transcripts
 		if is_falseish(write_report_json(dict_get_or(config, "report_json_path", ""), report_payload)) {
-			fail_and_exit("Failed to write run report JSON.", EXIT_WRITE)
+			command_fail_and_exit(config, "fathom pull", "Failed to write run report JSON.", EXIT_WRITE, {})
 		}
-		return
+		require_audit_event(config, "run_completed", {
+			"run_id": dict_get_or(config, "run_id", ""),
+			"status": "success",
+			"fetched_artifacts": 0,
+			"missing_transcripts": missing_transcripts,
+			"failed": 0
+		})
+		if output_is_json(config) {
+			println(to_json(report_payload))
+		} else {
+			println("No meetings found.")
+		}
+		exit(EXIT_OK)
 	}
 
 	if verbose {
@@ -660,7 +1329,6 @@ func main() {
 		println("")
 	}
 
-	# Step 2: Process each artifact — check duplicates, create notes
 	imported := 0
 	updated := 0
 	skipped_duplicates := 0
@@ -672,13 +1340,16 @@ func main() {
 	would_skip_no_transcript := []
 	imported_notes := []
 	failed_items := []
+	stopped_early := false
+	stopped_reason := ""
+	max_failures := dict_get_or(config, "max_failures", 0)
 
 	ai := 0
 	while ai < len(artifacts) {
 		artifact := artifacts[ai]
 		key := import_key(artifact)
-		title := artifact["title"]
-		source_id := artifact["source_id"]
+		title := dict_get_or(artifact, "title", "")
+		source_id := dict_get_or(artifact, "source_id", "")
 		already_imported := is_trueish(is_imported(state, key))
 		existing_note_id := ""
 		if already_imported {
@@ -687,8 +1358,7 @@ func main() {
 			existing_note_id := trim(to_string(dict_get_or(existing_entry, "note_id", "")))
 		}
 
-		# Check for missing transcript
-		if trim(artifact["body"]) == "" {
+		if trim(dict_get_or(artifact, "body", "")) == "" {
 			if dry_run {
 				would_skip_no_transcript := push(would_skip_no_transcript, title)
 			} else {
@@ -696,12 +1366,17 @@ func main() {
 				if verbose {
 					println("Skipping (no transcript): " + title)
 				}
+				require_audit_event(config, "artifact_skipped", {
+					"run_id": dict_get_or(config, "run_id", ""),
+					"source_id": source_id,
+					"title": title,
+					"reason": "missing_transcript"
+				})
 			}
 			ai := ai + 1
 			continue
 		}
 
-		# Check duplicate
 		if already_imported && is_falseish(force) {
 			if dry_run {
 				would_skip_duplicates := push(would_skip_duplicates, title)
@@ -710,6 +1385,12 @@ func main() {
 				if verbose {
 					println("Skipping (already imported): " + title)
 				}
+				require_audit_event(config, "artifact_skipped", {
+					"run_id": dict_get_or(config, "run_id", ""),
+					"source_id": source_id,
+					"title": title,
+					"reason": "duplicate"
+				})
 			}
 			ai := ai + 1
 			continue
@@ -725,7 +1406,6 @@ func main() {
 			continue
 		}
 
-		# Create or update note in Strata
 		if verbose {
 			if already_imported && force && existing_note_id != "" {
 				println("Updating note: " + title + " (" + existing_note_id + ")")
@@ -740,31 +1420,30 @@ func main() {
 		artifact["metadata"] := artifact_metadata
 
 		content := format_artifact_note_body(artifact)
-		tags := artifact["tags"]
+		tags := dict_get_or(artifact, "tags", [])
 		note_result := {}
-
 		if already_imported && force && existing_note_id != "" {
 			note_result := update_note_with_retry_settings(
-				config["strata_api_base_url"],
-				config["strata_api_token"],
+				dict_get_or(config, "strata_api_base_url", ""),
+				dict_get_or(config, "strata_api_token", ""),
 				existing_note_id,
 				content,
 				tags,
-				config["strata_note_retry_max_attempts"],
-				config["retry_backoff_ms"],
-				config["strata_note_timeout_ms"],
-				config["retry_jitter_ms"]
+				dict_get_or(config, "strata_note_retry_max_attempts", 3),
+				dict_get_or(config, "retry_backoff_ms", 100),
+				dict_get_or(config, "strata_note_timeout_ms", 10000),
+				dict_get_or(config, "retry_jitter_ms", 25)
 			)
 		} else {
 			note_result := create_note_with_retry_settings(
-				config["strata_api_base_url"],
-				config["strata_api_token"],
+				dict_get_or(config, "strata_api_base_url", ""),
+				dict_get_or(config, "strata_api_token", ""),
 				content,
 				tags,
-				config["strata_note_retry_max_attempts"],
-				config["retry_backoff_ms"],
-				config["strata_note_timeout_ms"],
-				config["retry_jitter_ms"]
+				dict_get_or(config, "strata_note_retry_max_attempts", 3),
+				dict_get_or(config, "retry_backoff_ms", 100),
+				dict_get_or(config, "strata_note_timeout_ms", 10000),
+				dict_get_or(config, "retry_jitter_ms", 25)
 			)
 		}
 
@@ -776,111 +1455,77 @@ func main() {
 				imported := imported + 1
 			}
 			imported_notes := push(imported_notes, {"title": title, "note_id": note_id})
-
-			# Record in sync state (even for force re-imports)
 			state := record_import(state, key, "fathom", source_id, title, "strata", note_id, imported_at)
 
-			# Checkpoint each successful import/update so interrupted runs can resume safely.
 			write_start_ms := time()
-			saved_checkpoint := save_state(config["state_path"], state)
+			saved_checkpoint := save_state_with_lock_and_crypto_options(
+				dict_get_or(config, "state_path", ""),
+				state,
+				{},
+				build_crypto_options(config)
+			)
 			if is_falseish(saved_checkpoint) {
-				println("Error: Failed to save sync state to " + config["state_path"])
 				emit_structured_log(config, "state_checkpoint", source_id, "Failed to checkpoint state", time() - write_start_ms)
-				println("Aborting to prevent duplicate imports on the next run.")
-				exit(EXIT_WRITE)
+				command_fail_and_exit(config, "fathom pull", "Failed to save sync state to " + dict_get_or(config, "state_path", ""), EXIT_WRITE, {})
 			}
 			if already_imported && force && existing_note_id != "" {
 				emit_structured_log(config, "artifact_upsert", source_id, "Artifact updated in place", 0)
+				require_audit_event(config, "artifact_updated", {
+					"run_id": dict_get_or(config, "run_id", ""),
+					"source_id": source_id,
+					"title": title,
+					"note_id": note_id
+				})
 			} else {
 				emit_structured_log(config, "artifact_upsert", source_id, "Artifact imported", 0)
+				require_audit_event(config, "artifact_imported", {
+					"run_id": dict_get_or(config, "run_id", ""),
+					"source_id": source_id,
+					"title": title,
+					"note_id": note_id
+				})
 			}
 			emit_structured_log(config, "state_checkpoint", source_id, "State checkpoint saved", time() - write_start_ms)
 		} else {
 			failed := failed + 1
 			err := dict_get_or(note_result, "error", "Unknown error")
+			category := classify_failure_category(err)
 			failure_exit_code := classify_error_exit_code(err, EXIT_WRITE)
-			println("  FAILED: " + title + " — " + err)
-			failed_items := push(failed_items, {"source_id": source_id, "title": title, "error": err})
+			if output_is_json(config) == false {
+				println("  FAILED: " + title + " — " + err)
+			}
+			failed_items := push(failed_items, {
+				"source_id": source_id,
+				"title": title,
+				"category": category,
+				"error": err
+			})
 			emit_structured_log(config, "artifact_upsert", source_id, err, 0)
+			require_audit_event(config, "artifact_failed", {
+				"run_id": dict_get_or(config, "run_id", ""),
+				"source_id": source_id,
+				"title": title,
+				"category": category,
+				"error": err
+			})
+			if max_failures > 0 && failed >= max_failures {
+				stopped_early := true
+				stopped_reason := "Stopped after reaching max failures cutoff (" + to_string(max_failures) + ")."
+				break
+			}
 		}
 
 		ai := ai + 1
 	}
 
-	# Print summary
-	println("")
-	if dry_run {
-		println("TotalRecall dry run. No notes were created.")
-		println("")
-
-		if len(would_import) > 0 {
-			println("Would import:")
-			wi := 0
-			while wi < len(would_import) {
-				println("  - " + would_import[wi])
-				wi := wi + 1
-			}
-			println("")
-		}
-
-		if len(would_update) > 0 {
-			println("Would update in place:")
-			wi := 0
-			while wi < len(would_update) {
-				println("  - " + would_update[wi])
-				wi := wi + 1
-			}
-			println("")
-		}
-
-		if len(would_skip_duplicates) > 0 {
-			println("Would skip duplicates:")
-			wi := 0
-			while wi < len(would_skip_duplicates) {
-				println("  - " + would_skip_duplicates[wi])
-				wi := wi + 1
-			}
-			println("")
-		}
-
-		if len(would_skip_no_transcript) > 0 {
-			println("Would skip because transcript is unavailable:")
-			wi := 0
-			while wi < len(would_skip_no_transcript) {
-				println("  - " + would_skip_no_transcript[wi])
-				wi := wi + 1
-			}
-			println("")
-		}
-	} else {
-		println("TotalRecall Fathom sync complete.")
-		println("")
-		println("Imported: " + to_string(imported))
-		println("Updated in place: " + to_string(updated))
-		println("Skipped duplicates: " + to_string(skipped_duplicates))
-		println("Missing transcripts: " + to_string(missing_transcripts))
-		println("Failed: " + to_string(failed))
-
-		if len(imported_notes) > 0 {
-			println("")
-			println("New Strata notes:")
-			ni := 0
-			while ni < len(imported_notes) {
-				entry := imported_notes[ni]
-				println("  - " + entry["title"])
-				ni := ni + 1
-			}
-		}
-
-	}
-
 	report_status := "success"
-	if failed > 0 {
+	if failed > 0 || stopped_early {
 		report_status := "failed"
 	}
 
 	report_payload := {
-		"run_id": config["run_id"],
+		"command": "fathom pull",
+		"run_id": dict_get_or(config, "run_id", ""),
 		"status": report_status,
 		"dry_run": dry_run,
 		"duration_ms": time() - run_started_ms,
@@ -898,21 +1543,137 @@ func main() {
 			"would_skip_duplicates": would_skip_duplicates,
 			"would_skip_no_transcript": would_skip_no_transcript
 		},
-		"errors": failed_items
+		"errors": failed_items,
+		"stopped_early": stopped_early,
+		"stopped_reason": stopped_reason
 	}
 
-	report_path := dict_get_or(config, "report_json_path", "")
-	if is_falseish(write_report_json(report_path, report_payload)) {
-		fail_and_exit("Failed to write run report JSON.", EXIT_WRITE)
+	if is_falseish(write_report_json(dict_get_or(config, "report_json_path", ""), report_payload)) {
+		command_fail_and_exit(config, "fathom pull", "Failed to write run report JSON.", EXIT_WRITE, {})
 	}
 
-	if failed > 0 {
+	if output_is_json(config) {
+		println(to_json(report_payload))
+	} else if dry_run {
+		println("")
+		println("TotalRecall dry run. No notes were created.")
+		println("")
+		if len(would_import) > 0 {
+			println("Would import:")
+			wi := 0
+			while wi < len(would_import) {
+				println("  - " + would_import[wi])
+				wi := wi + 1
+			}
+			println("")
+		}
+		if len(would_update) > 0 {
+			println("Would update in place:")
+			wi := 0
+			while wi < len(would_update) {
+				println("  - " + would_update[wi])
+				wi := wi + 1
+			}
+			println("")
+		}
+		if len(would_skip_duplicates) > 0 {
+			println("Would skip duplicates:")
+			wi := 0
+			while wi < len(would_skip_duplicates) {
+				println("  - " + would_skip_duplicates[wi])
+				wi := wi + 1
+			}
+			println("")
+		}
+		if len(would_skip_no_transcript) > 0 {
+			println("Would skip because transcript is unavailable:")
+			wi := 0
+			while wi < len(would_skip_no_transcript) {
+				println("  - " + would_skip_no_transcript[wi])
+				wi := wi + 1
+			}
+			println("")
+		}
+	} else {
+		println("")
+		println("TotalRecall Fathom sync complete.")
+		println("")
+		println("Imported: " + to_string(imported))
+		println("Updated in place: " + to_string(updated))
+		println("Skipped duplicates: " + to_string(skipped_duplicates))
+		println("Missing transcripts: " + to_string(missing_transcripts))
+		println("Failed: " + to_string(failed))
+		if stopped_early {
+			println("Stopped early: " + stopped_reason)
+		}
+		if len(imported_notes) > 0 {
+			println("")
+			println("New Strata notes:")
+			ni := 0
+			while ni < len(imported_notes) {
+				entry := imported_notes[ni]
+				println("  - " + dict_get_or(entry, "title", ""))
+				ni := ni + 1
+			}
+		}
+	}
+
+	require_audit_event(config, "run_completed", {
+		"run_id": dict_get_or(config, "run_id", ""),
+		"status": report_status,
+		"fetched_artifacts": len(artifacts),
+		"imported": imported,
+		"updated_in_place": updated,
+		"skipped_duplicates": skipped_duplicates,
+		"missing_transcripts": missing_transcripts,
+		"failed": failed,
+		"stopped_early": stopped_early
+	})
+
+	if failed > 0 || stopped_early {
 		emit_structured_log(config, "run_complete", "", "Run completed with failures", 0)
 		exit(failure_exit_code)
 	}
 
 	emit_structured_log(config, "run_complete", "", "Run completed successfully", 0)
 	exit(EXIT_OK)
+}
+
+func main() {
+	cli_args := parse_cli_args(args())
+	if dict_get_or(cli_args, "subcommand", "") == "help" {
+		return
+	}
+
+	command_name := normalize_command(cli_args)
+	if command_name == "" {
+		print_usage()
+		exit(EXIT_USAGE)
+	}
+
+	config := load_config(dict_get_or(cli_args, "config_path", ""))
+	config["command"] := command_name
+
+	if command_name == "config validate" || command_name == "doctor" {
+		run_diagnostics_command(config, cli_args, command_name)
+		return
+	}
+	if command_name == "state inspect" {
+		run_state_inspect_command(config, cli_args)
+		return
+	}
+	if command_name == "state prune" {
+		run_state_prune_command(config, cli_args)
+		return
+	}
+	if command_name == "fathom pull" {
+		run_fathom_pull_command(config, cli_args)
+		return
+	}
+
+	println("Unknown command: " + command_name)
+	println("Run 'totalrecall --help' for usage information.")
+	exit(EXIT_USAGE)
 }
 
 main()

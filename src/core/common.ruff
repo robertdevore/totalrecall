@@ -30,6 +30,84 @@ export func str_starts_with(s, prefix) {
 	return is_trueish(starts_with(s, prefix))
 }
 
+export func shell_quote(raw_value) {
+	text := to_string(raw_value)
+	return "'" + replace(text, "'", "'\"'\"'") + "'"
+}
+
+export func slugify_text(raw_value) {
+	text := lower(trim(to_string(raw_value)))
+	if text == "" {
+		return "untitled"
+	}
+
+	out := ""
+	last_was_dash := false
+	i := 0
+	while i < len(text) {
+		char := substring(text, i, i + 1)
+		is_alpha := char >= "a" && char <= "z"
+		is_digit := char >= "0" && char <= "9"
+		if is_alpha || is_digit {
+			out := out + char
+			last_was_dash := false
+		} else if is_falseish(last_was_dash) {
+			out := out + "-"
+			last_was_dash := true
+		}
+		i := i + 1
+	}
+
+	out = trim(out)
+	if str_starts_with(out, "-") {
+		out = substring(out, 1, len(out))
+	}
+	if len(out) > 0 && substring(out, len(out) - 1, len(out)) == "-" {
+		out = substring(out, 0, len(out) - 1)
+	}
+	if out == "" {
+		return "untitled"
+	}
+	return out
+}
+
+export func ensure_directory(path) {
+	target := trim(to_string(path))
+	if target == "" {
+		return false
+	}
+
+	result := execute_status("mkdir -p " + shell_quote(target))
+	return result.success == true
+}
+
+export func safe_relative_note_id(note_id) {
+	text := trim(to_string(note_id))
+	if text == "" {
+		return false
+	}
+	if str_contains(text, "/") || str_contains(text, "\\") || str_contains(text, "..") {
+		return false
+	}
+
+	i := 0
+	while i < len(text) {
+		char := substring(text, i, i + 1)
+		is_alpha_lower := char >= "a" && char <= "z"
+		is_alpha_upper := char >= "A" && char <= "Z"
+		is_digit := char >= "0" && char <= "9"
+		is_dash := char == "-"
+		is_underscore := char == "_"
+		is_dot := char == "."
+		if is_falseish(is_alpha_lower || is_alpha_upper || is_digit || is_dash || is_underscore || is_dot) {
+			return false
+		}
+		i := i + 1
+	}
+
+	return true
+}
+
 export func is_retryable_http_status(status) {
 	if status == 408 || status == 425 || status == 429 {
 		return true

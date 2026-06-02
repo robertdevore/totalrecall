@@ -1,7 +1,7 @@
 # TotalRecall Tests — Config Module
 
 from src.core.common import is_trueish, is_falseish, dict_get_or, str_contains, str_starts_with
-from src.core.config import load_config, validate_config, mask_api_key
+from src.core.config import load_config, validate_config, validate_pipeline_config, mask_api_key
 
 test "mask_api_key masks keys correctly" {
 	# Empty key
@@ -57,6 +57,11 @@ test "load_config includes per-endpoint retry and timeout defaults" {
 
 test "load_config includes keychain and compliance defaults" {
 	config := load_config("")
+	assert_equal(dict_get_or(config, "provider_type", ""), "fathom")
+	assert_equal(dict_get_or(config, "destination_type", ""), "strata")
+	assert_equal(dict_get_or(config, "chat_export_path", ""), "")
+	assert_equal(dict_get_or(config, "markdown_output_dir", ""), "")
+	assert_equal(dict_get_or(config, "local_index_dir", ""), "")
 	assert_equal(dict_get_or(config, "use_keychain", false), false)
 	assert_equal(dict_get_or(config, "keychain_command", ""), "security")
 	assert_equal(dict_get_or(config, "state_encryption_enabled", false), false)
@@ -72,6 +77,17 @@ test "validate_config rejects encrypted state without a key" {
 	}
 	err := validate_config(config)
 	assert_true(str_contains(err, "TOTALRECALL_STATE_ENCRYPTION_KEY"))
+}
+
+test "validate_pipeline_config supports chat export + markdown backends" {
+	config := {
+		"chat_export_path": "/tmp/export.json",
+		"markdown_output_dir": "/tmp/out",
+		"state_encryption_enabled": false,
+		"state_encryption_key": ""
+	}
+	err := validate_pipeline_config(config, "chat-export", "markdown-folder")
+	assert_equal(err, "")
 }
 
 print("All config tests passed!")

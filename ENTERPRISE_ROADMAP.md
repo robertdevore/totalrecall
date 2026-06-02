@@ -102,14 +102,19 @@ Legend:
 
 ## P2: Product Functionality Expansion (Expected From This Tool)
 
-- [ ] [P2] Implement provider plugin interface and registration model.
+- [x] [P2] Implement provider plugin interface and registration model.
+	- Delivered registry-backed provider selection with `src/core/provider_registry.ruff` and shared pipeline dispatch in `main.ruff`.
 - [ ] [P2] Add first additional providers after Fathom:
 	- Slack threads
 	- GitHub activity
 	- Chat export imports
-- [ ] [P2] Add destination plugin interface and registration model.
-- [ ] [P2] Add local markdown-folder destination (filesystem export).
-- [ ] [P2] Add local database/index destination optimized for search/analytics.
+	- Partial: local `chat-export` imports shipped with deterministic coverage in `tests/chat_export_provider_test.ruff` and `tests/chat_export_markdown_harness.py`; Slack/GitHub providers remain open.
+- [x] [P2] Add destination plugin interface and registration model.
+	- Delivered registry-backed destination selection with `src/core/destination_registry.ruff` plus shared write/preflight dispatch in `main.ruff`.
+- [x] [P2] Add local markdown-folder destination (filesystem export).
+	- Delivered `markdown-folder` destination with update-in-place behavior and end-to-end coverage in `tests/filesystem_destinations_test.ruff` and `tests/chat_export_markdown_harness.py`.
+- [x] [P2] Add local database/index destination optimized for search/analytics.
+	- Delivered `local-index`, a filesystem-backed JSON document index with deterministic end-to-end coverage in `tests/local_index_harness.py`.
 - [ ] [P2] Add bidirectional reconciliation options where feasible.
 - [ ] [P2] Add field mapping templates and profile-based tagging rules.
 - [ ] [P2] Add content dedup heuristics beyond source_id (hash/title/time-window).

@@ -1,0 +1,60 @@
+# TotalRecall — Markdown Folder Destination
+#
+# Writes each artifact as a markdown file for local filesystem exports.
+
+from src.core.common import dict_get_or, is_trueish, is_falseish, slugify_text, ensure_directory, safe_relative_note_id
+from src.core.artifact import format_artifact_note_body
+
+func markdown_note_filename(artifact) {
+	title_slug := slugify_text(dict_get_or(artifact, "title", "untitled"))
+	source_slug := slugify_text(dict_get_or(artifact, "source", "artifact"))
+	source_id_slug := slugify_text(dict_get_or(artifact, "source_id", "item"))
+	return source_slug + "--" + source_id_slug + "--" + title_slug + ".md"
+}
+
+func join_note_path(output_dir, note_id) {
+	return trim(to_string(output_dir)) + "/" + trim(to_string(note_id))
+}
+
+export func diagnose_markdown_folder(output_dir) {
+	target := trim(to_string(output_dir))
+	if target == "" {
+		return {"ok": false, "status": 0, "classification": "path_missing", "action": "Set TOTALRECALL_MARKDOWN_OUTPUT_DIR.", "preview": "", "error": "Markdown output directory is not configured"}
+	}
+	if is_falseish(ensure_directory(target)) {
+		return {"ok": false, "status": 0, "classification": "path_unwritable", "action": "Choose a writable markdown export directory.", "preview": "", "error": "Failed to create or access markdown output directory"}
+	}
+	return {"ok": true, "status": 0, "classification": "ok", "action": "Markdown output directory is ready.", "preview": target, "error": ""}
+}
+
+export func create_markdown_file(output_dir, artifact) {
+	target := trim(to_string(output_dir))
+	if is_falseish(ensure_directory(target)) {
+		return {"ok": false, "note_id": "", "error": "Failed to create markdown output directory"}
+	}
+	note_id := markdown_note_filename(artifact)
+	full_path := join_note_path(target, note_id)
+	try {
+		write_file(full_path, format_artifact_note_body(artifact), true)
+		return {"ok": true, "note_id": note_id, "error": ""}
+	} except err {
+		return {"ok": false, "note_id": "", "error": "Failed to write markdown artifact: " + to_string(err)}
+	}
+}
+
+export func update_markdown_file(output_dir, note_id, artifact) {
+	target := trim(to_string(output_dir))
+	if is_falseish(ensure_directory(target)) {
+		return {"ok": false, "note_id": "", "error": "Failed to create markdown output directory"}
+	}
+	if is_falseish(safe_relative_note_id(note_id)) {
+		return {"ok": false, "note_id": "", "error": "Invalid existing markdown note ID"}
+	}
+	full_path := join_note_path(target, note_id)
+	try {
+		write_file(full_path, format_artifact_note_body(artifact), true)
+		return {"ok": true, "note_id": note_id, "error": ""}
+	} except err {
+		return {"ok": false, "note_id": "", "error": "Failed to update markdown artifact: " + to_string(err)}
+	}
+}

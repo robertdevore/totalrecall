@@ -1,0 +1,71 @@
+# TotalRecall Tests — Filesystem Destinations
+
+from src.core.common import dict_get_or, str_contains, shell_quote
+from src.core.artifact import new_artifact
+from src.destinations.markdown_folder import create_markdown_file, update_markdown_file, diagnose_markdown_folder
+from src.destinations.local_index import create_index_document, update_index_document, diagnose_local_index
+
+TEST_MARKDOWN_DIR := "/tmp/totalrecall_markdown_dest_test"
+TEST_INDEX_DIR := "/tmp/totalrecall_local_index_test"
+
+func cleanup_test_dirs() {
+	execute_status("rm -rf " + shell_quote(TEST_MARKDOWN_DIR) + " " + shell_quote(TEST_INDEX_DIR))
+}
+
+func sample_artifact() {
+	return new_artifact(
+		"chat-export",
+		"chat_abc",
+		"Sample Conversation",
+		"2026-06-01T12:00:00Z",
+		"chat_conversation",
+		"## Conversation\n\nHello",
+		["udc", "chat-exports"],
+		{"source_url": "local://chat-export/chat_abc"}
+	)
+}
+
+test "markdown destination writes and updates artifacts" {
+	cleanup_test_dirs()
+	artifact := sample_artifact()
+	diag := diagnose_markdown_folder(TEST_MARKDOWN_DIR)
+	assert_true(dict_get_or(diag, "ok", false))
+
+	created := create_markdown_file(TEST_MARKDOWN_DIR, artifact)
+	assert_true(dict_get_or(created, "ok", false))
+	note_id := dict_get_or(created, "note_id", "")
+	assert_true(path_exists(TEST_MARKDOWN_DIR + "/" + note_id))
+
+	artifact["body"] := "## Conversation\n\nUpdated"
+	updated := update_markdown_file(TEST_MARKDOWN_DIR, note_id, artifact)
+	assert_true(dict_get_or(updated, "ok", false))
+	content := read_file(TEST_MARKDOWN_DIR + "/" + note_id)
+	assert_true(str_contains(content, "Updated"))
+
+	cleanup_test_dirs()
+}
+
+test "local index destination writes JSON documents" {
+	cleanup_test_dirs()
+	artifact := sample_artifact()
+	diag := diagnose_local_index(TEST_INDEX_DIR)
+	assert_true(dict_get_or(diag, "ok", false))
+
+	created := create_index_document(TEST_INDEX_DIR, artifact)
+	assert_true(dict_get_or(created, "ok", false))
+	note_id := dict_get_or(created, "note_id", "")
+	assert_true(path_exists(TEST_INDEX_DIR + "/" + note_id))
+	payload := parse_json(read_file(TEST_INDEX_DIR + "/" + note_id))
+	assert_equal(dict_get_or(payload, "source_id", ""), "chat_abc")
+	assert_true(str_contains(dict_get_or(payload, "rendered_markdown", ""), "Sample Conversation"))
+
+	artifact["body"] := "## Conversation\n\nIndexed update"
+	updated := update_index_document(TEST_INDEX_DIR, note_id, artifact)
+	assert_true(dict_get_or(updated, "ok", false))
+	updated_payload := parse_json(read_file(TEST_INDEX_DIR + "/" + note_id))
+	assert_true(str_contains(dict_get_or(updated_payload, "body", ""), "Indexed update"))
+
+	cleanup_test_dirs()
+}
+
+print("All filesystem destination tests passed!")

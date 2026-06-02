@@ -7,12 +7,14 @@
 #
 # Never logs or returns API keys in plaintext.
 
-from src.core.common import is_trueish, is_falseish, dict_get_or, str_contains, str_starts_with
+from src.core.common import is_trueish, is_falseish, dict_get_or, str_contains, str_starts_with, shell_quote
 
 DEFAULT_STRATA_API_BASE_URL := "http://127.0.0.1:3939"
 DEFAULT_STATE_FILENAME := ".totalrecall-state.json"
 DEFAULT_CONFIG_FILENAME := ".totalrecall.local"
 DEFAULT_FATHOM_API_BASE := "https://api.fathom.ai/external/v1"
+DEFAULT_PROVIDER_TYPE := "fathom"
+DEFAULT_DESTINATION_TYPE := "strata"
 DEFAULT_KEYCHAIN_COMMAND := "security"
 DEFAULT_FATHOM_KEYCHAIN_SERVICE := "totalrecall.fathom_api_key"
 DEFAULT_STRATA_KEYCHAIN_SERVICE := "totalrecall.strata_api_token"
@@ -88,11 +90,6 @@ func parse_config_file(file_path) {
 	return parsed_config
 }
 
-func shell_quote(raw_value) {
-	text := to_string(raw_value)
-	return "'" + replace(text, "'", "'\"'\"'") + "'"
-}
-
 func keychain_lookup(command_name, service_name, account_name) {
 	command := trim(to_string(command_name))
 	service := trim(to_string(service_name))
@@ -127,10 +124,15 @@ func config_flag_enabled(raw_value) {
 
 export func load_config(config_path_override) {
 	config := {
+		"provider_type": DEFAULT_PROVIDER_TYPE,
+		"destination_type": DEFAULT_DESTINATION_TYPE,
 		"fathom_api_key": "",
 		"fathom_api_base": DEFAULT_FATHOM_API_BASE,
+		"chat_export_path": "",
 		"strata_api_base_url": DEFAULT_STRATA_API_BASE_URL,
 		"strata_api_token": "",
+		"markdown_output_dir": "",
+		"local_index_dir": "",
 		"use_keychain": false,
 		"keychain_command": DEFAULT_KEYCHAIN_COMMAND,
 		"fathom_keychain_service": DEFAULT_FATHOM_KEYCHAIN_SERVICE,
@@ -178,14 +180,29 @@ export func load_config(config_path_override) {
 	if is_trueish(has_key(file_config, "FATHOM_API_KEY")) {
 		config["fathom_api_key"] := trim(to_string(file_config["FATHOM_API_KEY"]))
 	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_PROVIDER")) {
+		config["provider_type"] := trim(to_string(file_config["TOTALRECALL_PROVIDER"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_DESTINATION")) {
+		config["destination_type"] := trim(to_string(file_config["TOTALRECALL_DESTINATION"]))
+	}
 	if is_trueish(has_key(file_config, "FATHOM_API_BASE")) {
 		config["fathom_api_base"] := trim(to_string(file_config["FATHOM_API_BASE"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_CHAT_EXPORT_PATH")) {
+		config["chat_export_path"] := trim(to_string(file_config["TOTALRECALL_CHAT_EXPORT_PATH"]))
 	}
 	if is_trueish(has_key(file_config, "STRATA_API_BASE_URL")) {
 		config["strata_api_base_url"] := trim(to_string(file_config["STRATA_API_BASE_URL"]))
 	}
 	if is_trueish(has_key(file_config, "STRATA_API_TOKEN")) {
 		config["strata_api_token"] := trim(to_string(file_config["STRATA_API_TOKEN"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_MARKDOWN_OUTPUT_DIR")) {
+		config["markdown_output_dir"] := trim(to_string(file_config["TOTALRECALL_MARKDOWN_OUTPUT_DIR"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_LOCAL_INDEX_DIR")) {
+		config["local_index_dir"] := trim(to_string(file_config["TOTALRECALL_LOCAL_INDEX_DIR"]))
 	}
 	if is_trueish(has_key(file_config, "TOTALRECALL_USE_KEYCHAIN")) {
 		config["use_keychain"] := trim(to_string(file_config["TOTALRECALL_USE_KEYCHAIN"]))
@@ -270,6 +287,18 @@ export func load_config(config_path_override) {
 	if env_api_key != "" {
 		config["fathom_api_key"] := env_api_key
 	}
+	env_provider_type := trim(env("TOTALRECALL_PROVIDER"))
+	if env_provider_type != "" {
+		config["provider_type"] := env_provider_type
+	}
+	env_destination_type := trim(env("TOTALRECALL_DESTINATION"))
+	if env_destination_type != "" {
+		config["destination_type"] := env_destination_type
+	}
+	env_chat_export_path := trim(env("TOTALRECALL_CHAT_EXPORT_PATH"))
+	if env_chat_export_path != "" {
+		config["chat_export_path"] := env_chat_export_path
+	}
 
 	env_strata_url := trim(env("STRATA_API_BASE_URL"))
 	if env_strata_url != "" {
@@ -279,6 +308,14 @@ export func load_config(config_path_override) {
 	env_strata_token := trim(env("STRATA_API_TOKEN"))
 	if env_strata_token != "" {
 		config["strata_api_token"] := env_strata_token
+	}
+	env_markdown_output_dir := trim(env("TOTALRECALL_MARKDOWN_OUTPUT_DIR"))
+	if env_markdown_output_dir != "" {
+		config["markdown_output_dir"] := env_markdown_output_dir
+	}
+	env_local_index_dir := trim(env("TOTALRECALL_LOCAL_INDEX_DIR"))
+	if env_local_index_dir != "" {
+		config["local_index_dir"] := env_local_index_dir
 	}
 	env_use_keychain := trim(env("TOTALRECALL_USE_KEYCHAIN"))
 	if env_use_keychain != "" {
@@ -437,6 +474,14 @@ export func load_config(config_path_override) {
 }
 
 export func validate_config(config) {
+	return validate_pipeline_config(
+		config,
+		to_string(dict_get_or(config, "provider_type", DEFAULT_PROVIDER_TYPE)),
+		to_string(dict_get_or(config, "destination_type", DEFAULT_DESTINATION_TYPE))
+	)
+}
+
+export func validate_pipeline_config(config, provider_id, destination_id) {
 	if has_key(config, "_config_error") == 1 {
 		config_error := dict_get_or(config, "_config_error", "")
 		if config_error != "" {
@@ -444,8 +489,17 @@ export func validate_config(config) {
 		}
 	}
 
-	if config["fathom_api_key"] == "" {
+	if provider_id == "fathom" && config["fathom_api_key"] == "" {
 		return "Missing Fathom API key. Set FATHOM_API_KEY environment variable or add it to .totalrecall.local"
+	}
+	if provider_id == "chat-export" && trim(to_string(dict_get_or(config, "chat_export_path", ""))) == "" {
+		return "Missing chat export path. Set TOTALRECALL_CHAT_EXPORT_PATH environment variable or add it to .totalrecall.local"
+	}
+	if destination_id == "markdown-folder" && trim(to_string(dict_get_or(config, "markdown_output_dir", ""))) == "" {
+		return "Missing markdown output directory. Set TOTALRECALL_MARKDOWN_OUTPUT_DIR."
+	}
+	if destination_id == "local-index" && trim(to_string(dict_get_or(config, "local_index_dir", ""))) == "" {
+		return "Missing local index directory. Set TOTALRECALL_LOCAL_INDEX_DIR."
 	}
 	if is_trueish(config_flag_enabled(config["state_encryption_enabled"])) && trim(to_string(config["state_encryption_key"])) == "" {
 		return "State encryption is enabled, but no TOTALRECALL_STATE_ENCRYPTION_KEY was provided directly or via keychain"

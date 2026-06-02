@@ -1,0 +1,295 @@
+# TotalRecall — Local Chat Export Provider
+#
+# Imports local chat export JSON files into the common artifact model.
+# Supports simple conversation arrays plus OpenAI-style `mapping` exports.
+
+from src.core.common import is_trueish, is_falseish, dict_get_or, str_contains, epoch_seconds_to_iso8601_utc, slugify_text
+from src.core.artifact import new_artifact
+
+func parse_positive_int_or_default(raw_value, default_value) {
+	if type(raw_value) == "int" {
+		if raw_value > 0 {
+			return raw_value
+		}
+		return default_value
+	}
+	if type(raw_value) == "string" {
+		parsed_text := trim(raw_value)
+		if parsed_text == "" {
+			return default_value
+		}
+		try {
+			parsed := parse_int(parsed_text)
+			if parsed > 0 {
+				return parsed
+			}
+		} except err {
+			return default_value
+		}
+	}
+	return default_value
+}
+
+func normalize_date_text(raw_value) {
+	if type(raw_value) == "int" || type(raw_value) == "float" {
+		iso := epoch_seconds_to_iso8601_utc(raw_value)
+		return substring(iso, 0, 10)
+	}
+
+	text := trim(to_string(raw_value))
+	if len(text) >= 10 && str_contains(text, "-") {
+		return substring(text, 0, 10)
+	}
+	return ""
+}
+
+func normalize_timestamp_text(raw_value) {
+	if type(raw_value) == "int" || type(raw_value) == "float" {
+		return epoch_seconds_to_iso8601_utc(raw_value)
+	}
+
+	text := trim(to_string(raw_value))
+	if len(text) >= 10 {
+		return text
+	}
+	return ""
+}
+
+func extract_message_text(raw_message) {
+	if type(raw_message) == "string" {
+		return trim(raw_message)
+	}
+	if type(raw_message) == "array" {
+		text := ""
+		i := 0
+		while i < len(raw_message) {
+			part := trim(to_string(raw_message[i]))
+			if part != "" {
+				if text == "" {
+					text := part
+				} else {
+					text := text + "\n" + part
+				}
+			}
+			i := i + 1
+		}
+		return text
+	}
+	if type(raw_message) == "dict" {
+		parts := dict_get_or(raw_message, "parts", null)
+		if parts != null {
+			return extract_message_text(parts)
+		}
+		text := trim(to_string(dict_get_or(raw_message, "text", "")))
+		if text != "" {
+			return text
+		}
+		content := trim(to_string(dict_get_or(raw_message, "content", "")))
+		if content != "" {
+			return content
+		}
+	}
+	return ""
+}
+
+func normalize_role(raw_role) {
+	role := lower(trim(to_string(raw_role)))
+	if role == "" {
+		return "unknown"
+	}
+	return role
+}
+
+func display_role(role_text) {
+	role := normalize_role(role_text)
+	if role == "user" {
+		return "User"
+	}
+	if role == "assistant" {
+		return "Assistant"
+	}
+	if role == "system" {
+		return "System"
+	}
+	if role == "tool" {
+		return "Tool"
+	}
+	return "Unknown"
+}
+
+func collect_messages_from_array(messages) {
+	collected := []
+	if type(messages) != "array" {
+		return collected
+	}
+
+	i := 0
+	while i < len(messages) {
+		entry := messages[i]
+		if type(entry) == "dict" {
+			role := normalize_role(dict_get_or(entry, "role", dict_get_or(entry, "author", "unknown")))
+			text := extract_message_text(dict_get_or(entry, "content", dict_get_or(entry, "text", "")))
+			if text != "" {
+				collected := push(collected, {
+					"role": role,
+					"text": text,
+					"created_at": normalize_timestamp_text(dict_get_or(entry, "created_at", dict_get_or(entry, "create_time", "")))
+				})
+			}
+		}
+		i := i + 1
+	}
+
+	return collected
+}
+
+func collect_messages_from_mapping(mapping) {
+	collected := []
+	if type(mapping) != "dict" {
+		return collected
+	}
+
+	mapping_keys := keys(mapping)
+	i := 0
+	while i < len(mapping_keys) {
+		node := dict_get_or(mapping, mapping_keys[i], {})
+		if type(node) == "dict" {
+			message := dict_get_or(node, "message", null)
+			if type(message) == "dict" {
+				author := dict_get_or(message, "author", {})
+				role := normalize_role(dict_get_or(author, "role", "unknown"))
+				content := dict_get_or(message, "content", null)
+				text := extract_message_text(content)
+				if text != "" {
+					collected := push(collected, {
+						"role": role,
+						"text": text,
+						"created_at": normalize_timestamp_text(dict_get_or(message, "create_time", dict_get_or(node, "create_time", "")))
+					})
+				}
+			}
+		}
+		i := i + 1
+	}
+
+	return collected
+}
+
+func format_chat_markdown(messages) {
+	if type(messages) != "array" || len(messages) == 0 {
+		return "## Conversation\n\n(No messages found in export.)"
+	}
+
+	body := "## Conversation\n\n"
+	i := 0
+	while i < len(messages) {
+		message := messages[i]
+		role := display_role(dict_get_or(message, "role", "unknown"))
+		created_at := trim(to_string(dict_get_or(message, "created_at", "")))
+		text := trim(to_string(dict_get_or(message, "text", "")))
+		if created_at != "" {
+			body := body + "**" + role + "** [" + created_at + "]\n"
+		} else {
+			body := body + "**" + role + "**\n"
+		}
+		body := body + text + "\n\n"
+		i := i + 1
+	}
+
+	return body
+}
+
+func conversation_messages(conversation) {
+	messages := collect_messages_from_array(dict_get_or(conversation, "messages", null))
+	if len(messages) > 0 {
+		return messages
+	}
+	return collect_messages_from_mapping(dict_get_or(conversation, "mapping", null))
+}
+
+func map_conversation_to_artifact(conversation, base_tags) {
+	conversation_id := trim(to_string(dict_get_or(conversation, "id", dict_get_or(conversation, "conversation_id", ""))))
+	if conversation_id == "" {
+		conversation_id := slugify_text(trim(to_string(dict_get_or(conversation, "title", "untitled-conversation"))))
+	}
+	title := trim(to_string(dict_get_or(conversation, "title", "Untitled Conversation")))
+	created_at := normalize_timestamp_text(dict_get_or(conversation, "created_at", dict_get_or(conversation, "create_time", "")))
+	messages := conversation_messages(conversation)
+	metadata := {
+		"source_url": trim(to_string(dict_get_or(conversation, "source_url", ""))),
+		"conversation_id": conversation_id,
+		"message_count": len(messages)
+	}
+	if created_at != "" {
+		metadata["conversation_date"] := substring(created_at, 0, 10)
+	}
+
+	tags := ["udc", "chat-exports"]
+	if type(base_tags) == "array" && len(base_tags) > 0 {
+		tags := base_tags
+	}
+
+	return new_artifact(
+		"chat-export",
+		conversation_id,
+		title,
+		created_at,
+		"chat_conversation",
+		format_chat_markdown(messages),
+		tags,
+		metadata
+	)
+}
+
+func parse_conversation_list(data) {
+	if type(data) == "array" {
+		return data
+	}
+	if type(data) == "dict" {
+		conversations := dict_get_or(data, "conversations", null)
+		if type(conversations) == "array" {
+			return conversations
+		}
+		items := dict_get_or(data, "items", null)
+		if type(items) == "array" {
+			return items
+		}
+	}
+	return []
+}
+
+export func pull_chat_exports(options) {
+	export_path := trim(to_string(dict_get_or(options, "chat_export_path", "")))
+	if export_path == "" {
+		return {"ok": false, "error": "Missing chat export path", "artifacts": [], "missing_transcripts": 0, "failed": 0}
+	}
+
+	try {
+		raw := read_file(export_path)
+		parsed := parse_json(raw)
+		conversations := parse_conversation_list(parsed)
+		if type(conversations) != "array" {
+			return {"ok": false, "error": "Chat export did not contain a conversations array", "artifacts": [], "missing_transcripts": 0, "failed": 0}
+		}
+
+		limit := parse_positive_int_or_default(dict_get_or(options, "limit", 25), 25)
+		since := trim(to_string(dict_get_or(options, "since", "")))
+		base_tags := dict_get_or(options, "tags", ["udc", "chat-exports"])
+		artifacts := []
+		i := 0
+		while i < len(conversations) && len(artifacts) < limit {
+			conversation := conversations[i]
+			if type(conversation) == "dict" {
+				created_date := normalize_date_text(dict_get_or(conversation, "created_at", dict_get_or(conversation, "create_time", "")))
+				if since == "" || created_date == "" || created_date >= since {
+					artifacts := push(artifacts, map_conversation_to_artifact(conversation, base_tags))
+				}
+			}
+			i := i + 1
+		}
+
+		return {"ok": true, "error": "", "artifacts": artifacts, "missing_transcripts": 0, "failed": 0}
+	} except err {
+		return {"ok": false, "error": "Failed to load chat export: " + to_string(err), "artifacts": [], "missing_transcripts": 0, "failed": 0}
+	}
+}

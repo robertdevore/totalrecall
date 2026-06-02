@@ -1,0 +1,74 @@
+# TotalRecall — Local Index Destination
+#
+# Writes one JSON document per artifact for local search and analytics workflows.
+
+from src.core.common import dict_get_or, is_trueish, is_falseish, slugify_text, ensure_directory, safe_relative_note_id
+from src.core.artifact import format_artifact_note_body
+
+func index_note_filename(artifact) {
+	title_slug := slugify_text(dict_get_or(artifact, "title", "untitled"))
+	source_slug := slugify_text(dict_get_or(artifact, "source", "artifact"))
+	source_id_slug := slugify_text(dict_get_or(artifact, "source_id", "item"))
+	return source_slug + "--" + source_id_slug + "--" + title_slug + ".json"
+}
+
+func join_note_path(output_dir, note_id) {
+	return trim(to_string(output_dir)) + "/" + trim(to_string(note_id))
+}
+
+func artifact_to_index_document(artifact) {
+	return {
+		"source": dict_get_or(artifact, "source", ""),
+		"source_id": dict_get_or(artifact, "source_id", ""),
+		"title": dict_get_or(artifact, "title", ""),
+		"created_at": dict_get_or(artifact, "created_at", ""),
+		"artifact_type": dict_get_or(artifact, "artifact_type", ""),
+		"tags": dict_get_or(artifact, "tags", []),
+		"metadata": dict_get_or(artifact, "metadata", {}),
+		"body": dict_get_or(artifact, "body", ""),
+		"rendered_markdown": format_artifact_note_body(artifact)
+	}
+}
+
+export func diagnose_local_index(output_dir) {
+	target := trim(to_string(output_dir))
+	if target == "" {
+		return {"ok": false, "status": 0, "classification": "path_missing", "action": "Set TOTALRECALL_LOCAL_INDEX_DIR.", "preview": "", "error": "Local index directory is not configured"}
+	}
+	if is_falseish(ensure_directory(target)) {
+		return {"ok": false, "status": 0, "classification": "path_unwritable", "action": "Choose a writable local index directory.", "preview": "", "error": "Failed to create or access local index directory"}
+	}
+	return {"ok": true, "status": 0, "classification": "ok", "action": "Local index directory is ready.", "preview": target, "error": ""}
+}
+
+export func create_index_document(output_dir, artifact) {
+	target := trim(to_string(output_dir))
+	if is_falseish(ensure_directory(target)) {
+		return {"ok": false, "note_id": "", "error": "Failed to create local index directory"}
+	}
+	note_id := index_note_filename(artifact)
+	full_path := join_note_path(target, note_id)
+	try {
+		write_file(full_path, to_json(artifact_to_index_document(artifact)), true)
+		return {"ok": true, "note_id": note_id, "error": ""}
+	} except err {
+		return {"ok": false, "note_id": "", "error": "Failed to write local index document: " + to_string(err)}
+	}
+}
+
+export func update_index_document(output_dir, note_id, artifact) {
+	target := trim(to_string(output_dir))
+	if is_falseish(ensure_directory(target)) {
+		return {"ok": false, "note_id": "", "error": "Failed to create local index directory"}
+	}
+	if is_falseish(safe_relative_note_id(note_id)) {
+		return {"ok": false, "note_id": "", "error": "Invalid existing local index note ID"}
+	}
+	full_path := join_note_path(target, note_id)
+	try {
+		write_file(full_path, to_json(artifact_to_index_document(artifact)), true)
+		return {"ok": true, "note_id": note_id, "error": ""}
+	} except err {
+		return {"ok": false, "note_id": "", "error": "Failed to update local index document: " + to_string(err)}
+	}
+}

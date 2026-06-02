@@ -1,0 +1,59 @@
+# TotalRecall — Provider Registry
+#
+# Centralizes supported provider metadata and command mapping.
+
+func fathom_definition() {
+	return {
+		"id": "fathom",
+		"display_name": "Fathom",
+		"command": "fathom pull",
+		"requires_network": true,
+		"artifact_type": "meeting_transcript"
+	}
+}
+
+func chat_export_definition() {
+	return {
+		"id": "chat-export",
+		"display_name": "Chat Export",
+		"command": "chat-export import",
+		"requires_network": false,
+		"artifact_type": "chat_conversation"
+	}
+}
+
+export func normalize_provider_id(raw_value) {
+	value := lower(trim(to_string(raw_value)))
+	if value == "" {
+		return "fathom"
+	}
+	if value == "chat_export" || value == "chatgpt-export" || value == "chatgpt" || value == "chat-export" {
+		return "chat-export"
+	}
+	return value
+}
+
+export func get_provider_definition(provider_id) {
+	normalized := normalize_provider_id(provider_id)
+	if normalized == "fathom" {
+		return fathom_definition()
+	}
+	if normalized == "chat-export" {
+		return chat_export_definition()
+	}
+	return {}
+}
+
+export func list_provider_definitions() {
+	return [fathom_definition(), chat_export_definition()]
+}
+
+export func command_to_provider_id(command_name) {
+	if command_name == "fathom pull" {
+		return "fathom"
+	}
+	if command_name == "chat-export import" {
+		return "chat-export"
+	}
+	return ""
+}

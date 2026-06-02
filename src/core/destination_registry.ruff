@@ -1,0 +1,62 @@
+# TotalRecall — Destination Registry
+#
+# Centralizes supported destination metadata and defaults.
+
+func strata_definition() {
+	return {
+		"id": "strata",
+		"display_name": "Strata",
+		"supports_health": true,
+		"writes_local_files": false
+	}
+}
+
+func markdown_folder_definition() {
+	return {
+		"id": "markdown-folder",
+		"display_name": "Markdown Folder",
+		"supports_health": true,
+		"writes_local_files": true
+	}
+}
+
+func local_index_definition() {
+	return {
+		"id": "local-index",
+		"display_name": "Local Index",
+		"supports_health": true,
+		"writes_local_files": true
+	}
+}
+
+export func normalize_destination_id(raw_value) {
+	value := lower(trim(to_string(raw_value)))
+	if value == "" {
+		return "strata"
+	}
+	if value == "markdown" || value == "markdown_folder" || value == "markdown-folder" {
+		return "markdown-folder"
+	}
+	if value == "index" || value == "local_index" || value == "local-index" {
+		return "local-index"
+	}
+	return value
+}
+
+export func get_destination_definition(destination_id) {
+	normalized := normalize_destination_id(destination_id)
+	if normalized == "strata" {
+		return strata_definition()
+	}
+	if normalized == "markdown-folder" {
+		return markdown_folder_definition()
+	}
+	if normalized == "local-index" {
+		return local_index_definition()
+	}
+	return {}
+}
+
+export func list_destination_definitions() {
+	return [strata_definition(), markdown_folder_definition(), local_index_definition()]
+}

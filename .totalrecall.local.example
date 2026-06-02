@@ -6,11 +6,22 @@
 # Get yours at: https://app.fathom.video/settings/account/integrations
 FATHOM_API_KEY=your-fathom-api-key-here
 
+# Optional: choose default provider + destination
+# TOTALRECALL_PROVIDER=fathom
+# TOTALRECALL_DESTINATION=strata
+
+# Optional: path to a local chat export JSON file
+# TOTALRECALL_CHAT_EXPORT_PATH=/path/to/chat-export.json
+
 # Strata API base URL (default: http://127.0.0.1:3939)
 STRATA_API_BASE_URL=http://127.0.0.1:3939
 
 # Optional Strata auth token
 # STRATA_API_TOKEN=your-token-here
+
+# Optional: filesystem destinations
+# TOTALRECALL_MARKDOWN_OUTPUT_DIR=/path/to/exported-notes
+# TOTALRECALL_LOCAL_INDEX_DIR=/path/to/exported-index
 
 # Optional: resolve secrets from macOS Keychain
 # TOTALRECALL_USE_KEYCHAIN=1

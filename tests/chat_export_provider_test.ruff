@@ -1,0 +1,90 @@
+# TotalRecall Tests — Chat Export Provider
+
+from src.core.common import str_contains, shell_quote
+from src.providers.chat_export import pull_chat_exports
+
+TEST_CHAT_EXPORT_PATH := "/tmp/totalrecall_chat_export_test.json"
+
+func cleanup_chat_export_test_file() {
+	execute_status("rm -f " + shell_quote(TEST_CHAT_EXPORT_PATH))
+}
+
+test "pull_chat_exports supports simple messages arrays" {
+	cleanup_chat_export_test_file()
+	write_file(TEST_CHAT_EXPORT_PATH, to_json([
+		{
+			"id": "chat_1",
+			"title": "Simple Chat",
+			"created_at": "2026-06-01T12:00:00Z",
+			"messages": [
+				{"role": "user", "content": "Hello"},
+				{"role": "assistant", "content": "Hi there"}
+			]
+		}
+	]), true)
+
+	result := pull_chat_exports({
+		"chat_export_path": TEST_CHAT_EXPORT_PATH,
+		"limit": 10,
+		"since": "2026-06-01",
+		"tags": ["udc", "chat-exports"]
+	})
+
+	assert_true(result["ok"])
+	artifacts := result["artifacts"]
+	assert_equal(len(artifacts), 1)
+	artifact := artifacts[0]
+	assert_equal(artifact["source"], "chat-export")
+	assert_equal(artifact["source_id"], "chat_1")
+	assert_true(str_contains(artifact["body"], "**User**"))
+	assert_true(str_contains(artifact["body"], "Hi there"))
+
+	cleanup_chat_export_test_file()
+}
+
+test "pull_chat_exports supports OpenAI mapping exports" {
+	cleanup_chat_export_test_file()
+	write_file(TEST_CHAT_EXPORT_PATH, to_json({
+		"conversations": [
+			{
+				"id": "conv_mapping_1",
+				"title": "Mapped Chat",
+				"create_time": 1717243200,
+				"mapping": {
+					"node_1": {
+						"message": {
+							"author": {"role": "user"},
+							"content": {"parts": ["How are you?"]},
+							"create_time": 1717243200
+						}
+					},
+					"node_2": {
+						"message": {
+							"author": {"role": "assistant"},
+							"content": {"parts": ["Doing well."]},
+							"create_time": 1717243260
+						}
+					}
+				}
+			}
+		]
+	}), true)
+
+	result := pull_chat_exports({
+		"chat_export_path": TEST_CHAT_EXPORT_PATH,
+		"limit": 10,
+		"since": "2026-01-01",
+		"tags": ["udc", "chat-exports"]
+	})
+
+	assert_true(result["ok"])
+	artifacts := result["artifacts"]
+	assert_equal(len(artifacts), 1)
+	artifact := artifacts[0]
+	assert_true(str_contains(artifact["body"], "How are you?"))
+	assert_true(str_contains(artifact["body"], "Doing well."))
+
+	cleanup_chat_export_test_file()
+}
+
+print("All chat export provider tests passed!")

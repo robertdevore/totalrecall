@@ -480,6 +480,42 @@ func format_transcript_markdown(transcript_data) {
 
 	# If transcript_data is a dict with segments
 	if type(transcript_data) == "dict" {
+		transcript_entries := dict_get_or(transcript_data, "transcript", null)
+		if type(transcript_entries) == "array" && len(transcript_entries) > 0 {
+			md := "## Transcript\n\n"
+			ti := 0
+			while ti < len(transcript_entries) {
+				entry := transcript_entries[ti]
+				if type(entry) == "dict" {
+					speaker_value := dict_get_or(entry, "speaker", "Speaker")
+					speaker_name := "Speaker"
+					if type(speaker_value) == "dict" {
+						display_name := trim(to_string(dict_get_or(speaker_value, "display_name", "")))
+						if display_name != "" {
+							speaker_name := display_name
+						}
+					} else {
+						raw_name := trim(to_string(speaker_value))
+						if raw_name != "" {
+							speaker_name := raw_name
+						}
+					}
+					timestamp := trim(to_string(dict_get_or(entry, "timestamp", "")))
+					text := trim(to_string(dict_get_or(entry, "text", "")))
+					if text != "" {
+						if timestamp != "" {
+							md := md + "**" + speaker_name + "** [" + timestamp + "]\n"
+						} else {
+							md := md + "**" + speaker_name + "**\n"
+						}
+						md := md + text + "\n\n"
+					}
+				}
+				ti := ti + 1
+			}
+			return md
+		}
+
 		segments := dict_get_or(transcript_data, "segments", null)
 		if type(segments) == "array" && len(segments) > 0 {
 			md := "## Transcript\n\n"

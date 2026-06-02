@@ -109,4 +109,36 @@ test "map_meeting_to_artifact supports recording_id and live response fields" {
 	assert_equal(artifact["metadata"]["source_url"], "https://fathom.video/calls/692859901")
 }
 
+test "map_meeting_to_artifact formats live transcript array payloads" {
+	meeting := {
+		"recording_id": 149797177,
+		"meeting_title": "Robert & Souptik - 1 on 1 chat",
+		"created_at": "2026-05-27T11:24:38Z"
+	}
+
+	artifact := map_meeting_to_artifact(meeting, {
+		"transcript": [
+			{
+				"speaker": {
+					"display_name": "Souptik Datta"
+				},
+				"text": "Okay, he's still typing me back.",
+				"timestamp": "00:00:02"
+			},
+			{
+				"speaker": {
+					"display_name": "Robert DeVore"
+				},
+				"text": "What's up?",
+				"timestamp": "00:00:06"
+			}
+		]
+	}, false, false, ["udc", "transcripts"])
+
+	assert_true(str_contains(artifact["body"], "**Souptik Datta** [00:00:02]"))
+	assert_true(str_contains(artifact["body"], "Okay, he's still typing me back."))
+	assert_true(str_contains(artifact["body"], "**Robert DeVore** [00:00:06]"))
+	assert_true(str_contains(artifact["body"], "What's up?"))
+}
+
 print("All fathom provider helper tests passed!")

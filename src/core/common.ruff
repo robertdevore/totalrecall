@@ -238,11 +238,11 @@ export func epoch_seconds_to_iso8601_utc(epoch_seconds) {
 		total_seconds := 0
 	}
 
-	days_since_epoch := total_seconds / 86400
+	days_since_epoch := floor(total_seconds / 86400)
 	seconds_in_day := total_seconds % 86400
 
-	hour := seconds_in_day / 3600
-	minute := (seconds_in_day % 3600) / 60
+	hour := floor(seconds_in_day / 3600)
+	minute := floor((seconds_in_day % 3600) / 60)
 	second := seconds_in_day % 60
 
 	year := 1970

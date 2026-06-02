@@ -49,7 +49,8 @@ Legend:
 	- Delivered repeat-run duplicate-prevention contract validation in `tests/idempotency_contract_harness.py`.
 - [x] [P0] Add failure budget tests for network retry behavior (timeouts, connection refused, 429/5xx).
 	- Delivered retry-cap assertions for persistent 429/5xx responses plus connection-refused failure-path coverage in `tests/retry_failure_budget_harness.py`.
-- [ ] [P0] Align README known-limitations section with current implementation status each release.
+- [x] [P0] Align README known-limitations section with current implementation status each release.
+	- Removed stale limitations resolved by P0 work and documented new contracts (pagination, upsert, state locking, schema migration, exit codes, resume checkpoints, and retry budget tests).
 
 ## P1: Operability, Security, and Enterprise Controls
 

@@ -7,7 +7,7 @@
 # Base URL: https://api.fathom.ai/external/v1
 # Auth: X-Api-Key header
 
-from src.core.common import is_trueish, is_falseish, dict_get_or, is_retryable_http_status, is_retryable_http_error, retry_backoff_ms_with_jitter
+from src.core.common import is_trueish, is_falseish, dict_get_or, is_retryable_http_status, is_retryable_http_error, retry_backoff_ms_with_jitter, shell_quote
 from src.core.artifact import new_artifact
 
 FATHOM_API_BASE := "https://api.fathom.ai/external/v1"
@@ -185,6 +185,62 @@ func parse_non_negative_int_or_default(raw_value, default_value) {
 	}
 
 	return default_value
+}
+
+func parallel_transcript_fetch_result(api_key, api_base_url, meetings, options) {
+	workers := parse_positive_int_or_default(dict_get_or(options, "fathom_transcript_workers", 1), 1)
+	if workers <= 1 {
+		return {"ok": true, "enabled": false, "transcripts": {}, "missing_ids": []}
+	}
+	if type(meetings) != "array" || len(meetings) == 0 {
+		return {"ok": true, "enabled": true, "transcripts": {}, "missing_ids": []}
+	}
+
+	tmp_dir_result := execute_status("mktemp -d")
+	if tmp_dir_result.success != true {
+		return {"ok": false, "enabled": true, "error": "Failed to create temp directory for transcript worker pool"}
+	}
+
+	tmp_dir := trim(to_string(tmp_dir_result.stdout))
+	if tmp_dir == "" {
+		return {"ok": false, "enabled": true, "error": "Transcript worker pool did not return a temp directory"}
+	}
+
+	meetings_path := tmp_dir + "/meetings.json"
+	write_file(meetings_path, to_json(meetings), true)
+
+	script_path := "scripts/fathom_parallel_fetch.py"
+	command := "python3 " + shell_quote(script_path) +
+		" --api-base-url " + shell_quote(api_base_url) +
+		" --api-key " + shell_quote(api_key) +
+		" --meetings-file " + shell_quote(meetings_path) +
+		" --workers " + shell_quote(to_string(workers)) +
+		" --max-attempts " + shell_quote(to_string(parse_positive_int_or_default(dict_get_or(options, "fathom_transcript_retry_max_attempts", dict_get_or(options, "retry_max_attempts", FATHOM_RETRY_MAX_ATTEMPTS)), FATHOM_RETRY_MAX_ATTEMPTS))) +
+		" --base-delay-ms " + shell_quote(to_string(parse_positive_int_or_default(dict_get_or(options, "retry_backoff_ms", FATHOM_RETRY_BASE_DELAY_MS), FATHOM_RETRY_BASE_DELAY_MS))) +
+		" --jitter-ms " + shell_quote(to_string(parse_non_negative_int_or_default(dict_get_or(options, "retry_jitter_ms", 0), 0))) +
+		" --timeout-ms " + shell_quote(to_string(parse_positive_int_or_default(dict_get_or(options, "fathom_transcript_timeout_ms", FATHOM_TRANSCRIPT_TIMEOUT_MS), FATHOM_TRANSCRIPT_TIMEOUT_MS))) +
+		" --requests-per-second " + shell_quote(to_string(parse_non_negative_int_or_default(dict_get_or(options, "fathom_requests_per_second", FATHOM_REQUESTS_PER_SECOND), FATHOM_REQUESTS_PER_SECOND)))
+
+	result := execute_status(command)
+	execute_status("rm -rf " + shell_quote(tmp_dir))
+	if result.success != true {
+		err_text := trim(to_string(result.stderr))
+		if err_text == "" {
+			err_text := trim(to_string(result.stdout))
+		}
+		if err_text == "" {
+			err_text := "Transcript worker helper failed"
+		}
+		return {"ok": false, "enabled": true, "error": err_text}
+	}
+
+	try {
+		parsed := parse_json(trim(to_string(result.stdout)))
+		parsed["enabled"] := true
+		return parsed
+	} except err {
+		return {"ok": false, "enabled": true, "error": "Invalid transcript worker helper output: " + to_string(err)}
+	}
 }
 
 export func build_fathom_request_pacer(options) {
@@ -563,6 +619,24 @@ export func pull_meetings(api_key, options) {
 	artifacts := []
 	missing_transcripts := 0
 	failed := 0
+	parallel_transcripts := {}
+	parallel_missing_ids := {}
+	parallel_enabled := false
+	parallel_result := parallel_transcript_fetch_result(api_key, api_base_url, meetings, options)
+	if is_trueish(dict_get_or(parallel_result, "enabled", false)) {
+		parallel_enabled := true
+	}
+	if parallel_enabled && is_trueish(dict_get_or(parallel_result, "ok", false)) {
+		parallel_transcripts := dict_get_or(parallel_result, "transcripts", {})
+		missing_ids := dict_get_or(parallel_result, "missing_ids", [])
+		mi2 := 0
+		while mi2 < len(missing_ids) {
+			parallel_missing_ids[to_string(missing_ids[mi2])] := true
+			mi2 := mi2 + 1
+		}
+	} else if parallel_enabled && verbose {
+		println("Transcript worker pool unavailable, falling back to sequential fetches: " + dict_get_or(parallel_result, "error", "unknown helper failure"))
+	}
 
 	mi := 0
 	while mi < len(meetings) {
@@ -585,10 +659,13 @@ export func pull_meetings(api_key, options) {
 		if included_transcript != null {
 			transcript_data := included_transcript
 			has_transcript := true
+		} else if parallel_enabled && has_key(parallel_transcripts, id) == 1 {
+			transcript_data := parallel_transcripts[id]
+			has_transcript := true
 		}
 
 		# Otherwise fetch via transcript endpoint
-		if is_falseish(has_transcript) {
+		if is_falseish(has_transcript) && (is_falseish(parallel_enabled) || has_key(parallel_missing_ids, id) == 0) {
 			if verbose {
 				println("Fetching transcript for: " + title + " (" + id + ")")
 			}

@@ -1,0 +1,67 @@
+# TotalRecall Tests — Slack Provider
+
+from src.core.common import str_contains, shell_quote
+from src.providers.slack import pull_slack_threads
+
+TEST_SLACK_EXPORT_PATH := "/tmp/totalrecall_slack_export_test.json"
+
+func cleanup_slack_export_test_file() {
+	execute_status("rm -f " + shell_quote(TEST_SLACK_EXPORT_PATH))
+}
+
+test "pull_slack_threads maps thread exports into artifacts" {
+	cleanup_slack_export_test_file()
+	write_file(TEST_SLACK_EXPORT_PATH, to_json({
+		"threads": [
+			{
+				"id": "thread_1",
+				"title": "Platform Thread",
+				"created_at": "2026-06-01T12:00:00Z",
+				"channel": "platform",
+				"participants": ["Robert", "Casey"],
+				"messages": [
+					{"user": "Robert", "text": "Hello team"},
+					{"user": "Casey", "text": "On it"}
+				]
+			},
+			{
+				"id": "thread_2",
+				"title": "Platform Thread",
+				"created_at": "2026-06-01T13:00:00Z",
+				"channel": "platform",
+				"participants": ["Robert", "Morgan"],
+				"messages": [
+					{"user": "Morgan", "text": "Shipping this week"}
+				]
+			},
+			{
+				"id": "thread_3",
+				"title": "Design Review",
+				"created_at": "2026-06-01T14:00:00Z",
+				"channel": "design",
+				"participants": ["Casey"],
+				"messages": [
+					{"user": "Casey", "text": "Reviewing new mocks"}
+				]
+			}
+		]
+	}), true)
+
+	result := pull_slack_threads({
+		"slack_export_path": TEST_SLACK_EXPORT_PATH,
+		"limit": 10,
+		"since": "2026-01-01"
+	})
+	assert_true(result["ok"])
+	assert_equal(len(result["artifacts"]), 3)
+	artifact := result["artifacts"][0]
+	assert_equal(artifact["source"], "slack")
+	assert_true(str_contains(artifact["body"], "Hello team"))
+	assert_equal(result["artifacts"][1]["source_id"], "thread_2")
+	assert_equal(result["artifacts"][2]["source_id"], "thread_3")
+	assert_true(str_contains(result["artifacts"][2]["body"], "Reviewing new mocks"))
+
+	cleanup_slack_export_test_file()
+}
+
+print("All slack provider tests passed!")

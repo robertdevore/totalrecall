@@ -1,0 +1,326 @@
+# TotalRecall — Import Policy Helpers
+#
+# Shared filtering, title mapping, tagging, and dedup heuristics across providers.
+
+from src.core.common import dict_get_or, str_contains, str_starts_with, slugify_text
+
+func lower_text(raw_value) {
+	return lower(trim(to_string(raw_value)))
+}
+
+func parse_csv_list(raw_value) {
+	text := trim(to_string(raw_value))
+	if text == "" {
+		return []
+	}
+	parts := split(text, ",")
+	values := []
+	i := 0
+	while i < len(parts) {
+		value := lower_text(parts[i])
+		if value != "" {
+			values := push(values, value)
+		}
+		i := i + 1
+	}
+	return values
+}
+
+func parse_non_negative_int_or_default(raw_value, default_value) {
+	if type(raw_value) == "int" {
+		if raw_value >= 0 {
+			return raw_value
+		}
+		return default_value
+	}
+	if type(raw_value) == "string" {
+		text := trim(raw_value)
+		if text == "" {
+			return default_value
+		}
+		try {
+			parsed := parse_int(text)
+			if parsed >= 0 {
+				return parsed
+			}
+		} except err {
+			return default_value
+		}
+	}
+	return default_value
+}
+
+func flag_enabled(raw_value, default_value) {
+	text := lower_text(raw_value)
+	if text == "" {
+		return default_value
+	}
+	return text == "1" || text == "true" || text == "yes" || text == "on"
+}
+
+func lowercase_list(raw_values) {
+	values := []
+	if type(raw_values) != "array" {
+		return values
+	}
+	i := 0
+	while i < len(raw_values) {
+		value := lower_text(raw_values[i])
+		if value != "" {
+			values := push(values, value)
+		}
+		i := i + 1
+	}
+	return values
+}
+
+func list_contains_substring(haystack_values, needles) {
+	if len(needles) == 0 {
+		return true
+	}
+	haystack := lowercase_list(haystack_values)
+	i := 0
+	while i < len(haystack) {
+		value := haystack[i]
+		j := 0
+		while j < len(needles) {
+			if str_contains(value, needles[j]) {
+				return true
+			}
+			j := j + 1
+		}
+		i := i + 1
+	}
+	return false
+}
+
+func ensure_unique_tags(tag_values) {
+	out := []
+	i := 0
+	while i < len(tag_values) {
+		tag := trim(to_string(tag_values[i]))
+		if tag != "" {
+			found := false
+			j := 0
+			while j < len(out) {
+				if out[j] == tag {
+					found := true
+				}
+				j := j + 1
+			}
+			if found == false {
+				out := push(out, tag)
+			}
+		}
+		i := i + 1
+	}
+	return out
+}
+
+func date_prefix(raw_value) {
+	text := trim(to_string(raw_value))
+	if len(text) >= 10 {
+		return substring(text, 0, 10)
+	}
+	return ""
+}
+
+func title_matches_patterns(title_text, patterns) {
+	if len(patterns) == 0 {
+		return true
+	}
+	text := lower_text(title_text)
+	i := 0
+	while i < len(patterns) {
+		if str_contains(text, patterns[i]) {
+			return true
+		}
+		i := i + 1
+	}
+	return false
+}
+
+export func build_import_policy(config) {
+	return {
+		"mapping_template": lower_text(dict_get_or(config, "mapping_template", "default")),
+		"tag_profile": lower_text(dict_get_or(config, "tag_profile", "default")),
+		"filter_title_patterns": parse_csv_list(dict_get_or(config, "filter_title_patterns", "")),
+		"filter_participants": parse_csv_list(dict_get_or(config, "filter_participants", "")),
+		"filter_projects": parse_csv_list(dict_get_or(config, "filter_projects", "")),
+		"filter_tags": parse_csv_list(dict_get_or(config, "filter_tags", "")),
+		"tag_from_projects": flag_enabled(dict_get_or(config, "tag_from_projects", false), false),
+		"tag_from_participants": flag_enabled(dict_get_or(config, "tag_from_participants", false), false),
+		"dedup_time_window_days": parse_non_negative_int_or_default(dict_get_or(config, "dedup_time_window_days", 1), 1),
+		"reconcile_destinations": flag_enabled(dict_get_or(config, "reconcile_destinations", true), true)
+	}
+}
+
+func project_values(metadata) {
+	projects := dict_get_or(metadata, "projects", null)
+	if type(projects) == "array" {
+		return projects
+	}
+	values := []
+	project := trim(to_string(dict_get_or(metadata, "project", "")))
+	if project != "" {
+		values := push(values, project)
+	}
+	team := trim(to_string(dict_get_or(metadata, "team", "")))
+	if team != "" {
+		values := push(values, team)
+	}
+	repo := trim(to_string(dict_get_or(metadata, "repo", "")))
+	if repo != "" {
+		values := push(values, repo)
+	}
+	channel := trim(to_string(dict_get_or(metadata, "channel", "")))
+	if channel != "" {
+		values := push(values, channel)
+	}
+	return values
+}
+
+func participant_values(metadata) {
+	participants := dict_get_or(metadata, "participants", null)
+	if type(participants) == "array" {
+		return participants
+	}
+	values := []
+	actor := trim(to_string(dict_get_or(metadata, "actor", "")))
+	if actor != "" {
+		values := push(values, actor)
+	}
+	return values
+}
+
+export func artifact_matches_filters(artifact, policy) {
+	metadata := dict_get_or(artifact, "metadata", {})
+	if title_matches_patterns(dict_get_or(artifact, "title", ""), dict_get_or(policy, "filter_title_patterns", [])) == false {
+		return {"ok": false, "reason": "title_pattern"}
+	}
+	if list_contains_substring(participant_values(metadata), dict_get_or(policy, "filter_participants", [])) == false {
+		return {"ok": false, "reason": "participants"}
+	}
+	if list_contains_substring(project_values(metadata), dict_get_or(policy, "filter_projects", [])) == false {
+		return {"ok": false, "reason": "projects"}
+	}
+	filter_tags := dict_get_or(policy, "filter_tags", [])
+	if len(filter_tags) > 0 {
+		tags := lowercase_list(dict_get_or(artifact, "tags", []))
+		matched := false
+		i := 0
+		while i < len(tags) {
+			j := 0
+			while j < len(filter_tags) {
+				if tags[i] == filter_tags[j] {
+					matched := true
+				}
+				j := j + 1
+			}
+			i := i + 1
+		}
+		if matched == false {
+			return {"ok": false, "reason": "tags"}
+		}
+	}
+	return {"ok": true, "reason": ""}
+}
+
+export func apply_mapping_profile(artifact, policy) {
+	mapped := artifact
+	title := trim(to_string(dict_get_or(mapped, "title", "Untitled")))
+	created_date := date_prefix(dict_get_or(mapped, "created_at", dict_get_or(dict_get_or(mapped, "metadata", {}), "meeting_date", "")))
+	provider := trim(to_string(dict_get_or(mapped, "source", "")))
+	template := dict_get_or(policy, "mapping_template", "default")
+	if template == "source-prefixed" && provider != "" {
+		mapped["title"] := "[" + provider + "] " + title
+	} else if template == "dated-title" && created_date != "" {
+		mapped["title"] := created_date + " - " + title
+	}
+
+	tags := dict_get_or(mapped, "tags", [])
+	profile := dict_get_or(policy, "tag_profile", "default")
+	if profile == "engineering" {
+		tags := push(tags, "engineering")
+	} else if profile == "product" {
+		tags := push(tags, "product")
+	} else if profile == "research" {
+		tags := push(tags, "research")
+	} else if profile == "ops" {
+		tags := push(tags, "ops")
+	}
+
+	metadata := dict_get_or(mapped, "metadata", {})
+	if dict_get_or(policy, "tag_from_projects", false) == true {
+		projects := project_values(metadata)
+		i := 0
+		while i < len(projects) {
+			tags := push(tags, "project:" + slugify_text(projects[i]))
+			i := i + 1
+		}
+	}
+	if dict_get_or(policy, "tag_from_participants", false) == true {
+		participants := participant_values(metadata)
+		i := 0
+		while i < len(participants) {
+			tags := push(tags, "person:" + slugify_text(participants[i]))
+			i := i + 1
+		}
+	}
+
+	mapped["tags"] := ensure_unique_tags(tags)
+	return mapped
+}
+
+func date_to_day_number(date_text) {
+	if len(date_text) != 10 {
+		return 0
+	}
+	try {
+		year := parse_int(substring(date_text, 0, 4))
+		month := parse_int(substring(date_text, 5, 7))
+		day := parse_int(substring(date_text, 8, 10))
+		return (year * 372) + (month * 31) + day
+	} except err {
+		return 0
+	}
+}
+
+func time_window_match(date_a, date_b, window_days) {
+	if date_a == "" || date_b == "" {
+		return false
+	}
+	day_a := date_to_day_number(date_a)
+	day_b := date_to_day_number(date_b)
+	delta := day_a - day_b
+	if delta < 0 {
+		delta := delta * -1
+	}
+	return delta <= window_days
+}
+
+export func artifact_dedup_key(artifact) {
+	title_slug := slugify_text(dict_get_or(artifact, "title", "untitled"))
+	date_value := date_prefix(dict_get_or(artifact, "created_at", dict_get_or(dict_get_or(artifact, "metadata", {}), "meeting_date", "")))
+	body_hash := substring(sha256(trim(to_string(dict_get_or(artifact, "body", "")))), 0, 12)
+	return title_slug + "|" + date_value + "|" + body_hash
+}
+
+export func find_state_heuristic_duplicate(state, artifact, policy) {
+	imports_map := dict_get_or(state, "imports", {})
+	import_keys := keys(imports_map)
+	artifact_title := slugify_text(dict_get_or(artifact, "title", "untitled"))
+	artifact_date := date_prefix(dict_get_or(artifact, "created_at", dict_get_or(dict_get_or(artifact, "metadata", {}), "meeting_date", "")))
+	window_days := dict_get_or(policy, "dedup_time_window_days", 1)
+	i := 0
+	while i < len(import_keys) {
+		entry := dict_get_or(imports_map, import_keys[i], {})
+		entry_title := slugify_text(dict_get_or(entry, "title", ""))
+		entry_date := date_prefix(dict_get_or(entry, "imported_at", ""))
+		if entry_title == artifact_title && time_window_match(entry_date, artifact_date, window_days) {
+			return {"ok": true, "import_key": import_keys[i], "entry": entry, "reason": "title_time_window"}
+		}
+		i := i + 1
+	}
+	return {"ok": false, "import_key": "", "entry": {}, "reason": ""}
+}

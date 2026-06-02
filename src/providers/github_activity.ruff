@@ -1,0 +1,131 @@
+# TotalRecall — Local GitHub Activity Provider
+#
+# Imports GitHub activity export JSON into the common artifact model.
+
+from src.core.common import dict_get_or
+from src.core.artifact import new_artifact
+
+func parse_positive_int_or_default(raw_value, default_value) {
+	if type(raw_value) == "int" {
+		if raw_value > 0 {
+			return raw_value
+		}
+		return default_value
+	}
+	if type(raw_value) == "string" {
+		text := trim(raw_value)
+		if text == "" {
+			return default_value
+		}
+		try {
+			parsed := parse_int(text)
+			if parsed > 0 {
+				return parsed
+			}
+		} except err {
+			return default_value
+		}
+	}
+	return default_value
+}
+
+func parse_events(data) {
+	if type(data) == "array" {
+		return data
+	}
+	if type(data) == "dict" {
+		events := dict_get_or(data, "events", null)
+		if type(events) == "array" {
+			return events
+		}
+		items := dict_get_or(data, "items", null)
+		if type(items) == "array" {
+			return items
+		}
+	}
+	return []
+}
+
+func format_event_markdown(event) {
+	body := "## Activity\n\n"
+	repo := trim(to_string(dict_get_or(event, "repo", "")))
+	action := trim(to_string(dict_get_or(event, "action", "")))
+	summary := trim(to_string(dict_get_or(event, "summary", dict_get_or(event, "body", ""))))
+	url := trim(to_string(dict_get_or(event, "url", "")))
+	if repo != "" {
+		body := body + "- Repo: `" + repo + "`\n"
+	}
+	if action != "" {
+		body := body + "- Action: `" + action + "`\n"
+	}
+	if url != "" {
+		body := body + "- URL: " + url + "\n"
+	}
+	body := body + "\n"
+	if summary != "" {
+		body := body + summary + "\n"
+	}
+	return body
+}
+
+func map_event_to_artifact(event, base_tags) {
+	event_id := trim(to_string(dict_get_or(event, "id", dict_get_or(event, "event_id", ""))))
+	title := trim(to_string(dict_get_or(event, "title", dict_get_or(event, "summary", "Untitled GitHub Activity"))))
+	created_at := trim(to_string(dict_get_or(event, "created_at", dict_get_or(event, "timestamp", ""))))
+	repo := trim(to_string(dict_get_or(event, "repo", "")))
+	actor := trim(to_string(dict_get_or(event, "actor", "")))
+	projects := []
+	if repo != "" {
+		projects := push(projects, repo)
+	}
+	metadata := {
+		"repo": repo,
+		"actor": actor,
+		"projects": projects,
+		"participants": [actor],
+		"source_url": trim(to_string(dict_get_or(event, "url", "")))
+	}
+	tags := ["udc", "github"]
+	if type(base_tags) == "array" && len(base_tags) > 0 {
+		tags := base_tags
+	}
+	return new_artifact(
+		"github-activity",
+		event_id,
+		title,
+		created_at,
+		"github_activity",
+		format_event_markdown(event),
+		tags,
+		metadata
+	)
+}
+
+export func pull_github_activity(options) {
+	export_path := trim(to_string(dict_get_or(options, "github_activity_path", "")))
+	if export_path == "" {
+		return {"ok": false, "error": "Missing GitHub activity path", "artifacts": [], "missing_transcripts": 0, "failed": 0}
+	}
+	try {
+		parsed := parse_json(read_file(export_path))
+		events := parse_events(parsed)
+		limit := parse_positive_int_or_default(dict_get_or(options, "limit", 25), 25)
+		since := trim(to_string(dict_get_or(options, "since", "")))
+		base_tags := dict_get_or(options, "tags", ["udc", "github"])
+		artifacts := []
+		i := 0
+		while i < len(events) && len(artifacts) < limit {
+			event := events[i]
+			if type(event) == "dict" {
+				created_at := trim(to_string(dict_get_or(event, "created_at", dict_get_or(event, "timestamp", ""))))
+				if since == "" || len(created_at) < 10 || substring(created_at, 0, 10) >= since {
+					artifacts := push(artifacts, map_event_to_artifact(event, base_tags))
+				}
+			}
+			i := i + 1
+		}
+		return {"ok": true, "error": "", "artifacts": artifacts, "missing_transcripts": 0, "failed": 0}
+	} except err {
+		return {"ok": false, "error": "Failed to load GitHub activity export: " + to_string(err), "artifacts": [], "missing_transcripts": 0, "failed": 0}
+	}
+}

@@ -1,0 +1,50 @@
+# TotalRecall Tests — Destination Reconciliation
+
+from src.core.artifact import new_artifact
+from src.core.common import shell_quote
+from src.destinations.markdown_folder import create_markdown_file
+from src.destinations.local_index import create_index_document
+from src.core.reconcile import reconcile_destination_note_id
+
+TEST_RECONCILE_MARKDOWN_DIR := "/tmp/totalrecall_reconcile_markdown"
+TEST_RECONCILE_INDEX_DIR := "/tmp/totalrecall_reconcile_index"
+
+func cleanup_reconcile_dirs() {
+	execute_status("rm -rf " + shell_quote(TEST_RECONCILE_MARKDOWN_DIR) + " " + shell_quote(TEST_RECONCILE_INDEX_DIR))
+}
+
+func reconcile_artifact() {
+	return new_artifact(
+		"chat-export",
+		"conv_reconcile",
+		"Reconcile Artifact",
+		"2026-06-01T12:00:00Z",
+		"chat_conversation",
+		"## Conversation\n\nHello",
+		["udc", "chat-exports"],
+		{"source_url": "local://conv_reconcile"}
+	)
+}
+
+test "reconcile_destination_note_id finds markdown and index artifacts" {
+	cleanup_reconcile_dirs()
+	artifact := reconcile_artifact()
+	create_result := create_markdown_file(TEST_RECONCILE_MARKDOWN_DIR, artifact)
+	assert_true(create_result["ok"])
+	index_result := create_index_document(TEST_RECONCILE_INDEX_DIR, artifact)
+	assert_true(index_result["ok"])
+
+	markdown_note_id := reconcile_destination_note_id("markdown-folder", {
+		"markdown_output_dir": TEST_RECONCILE_MARKDOWN_DIR
+	}, artifact)
+	index_note_id := reconcile_destination_note_id("local-index", {
+		"local_index_dir": TEST_RECONCILE_INDEX_DIR
+	}, artifact)
+
+	assert_equal(markdown_note_id, create_result["note_id"])
+	assert_equal(index_note_id, index_result["note_id"])
+
+	cleanup_reconcile_dirs()
+}
+
+print("All reconciliation tests passed!")

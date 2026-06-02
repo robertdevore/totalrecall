@@ -11,23 +11,23 @@ TotalRecall ingests work artifacts from multiple sources into Strata so AI agent
 ### Current Scope: Multi-Provider → Multi-Destination
 
 ```
-Fathom meetings / local chat exports
-                ↓
-           TotalRecall
-                ↓
-Strata / markdown folder / local JSON index
+Fathom meetings / chat exports / Slack threads / GitHub activity
+                             ↓
+                        TotalRecall
+                             ↓
+         Strata / markdown folder / local JSON index
 ```
 
 ### Available Providers
 
 - Fathom meetings + transcripts
 - Local chat export imports
+- Slack thread exports
+- GitHub activity exports
 
 ### Future Providers (not implemented yet)
 
-- Slack threads
 - Claude exports
-- GitHub activity
 - Gmail
 - Google Docs
 - Linear / Jira
@@ -41,7 +41,7 @@ Strata / markdown folder / local JSON index
 
 ### Future Destinations (not implemented yet)
 
-- Local database/index
+- Additional database/search backends
 
 ## Quick Start
 
@@ -85,6 +85,12 @@ ruff run main.ruff -- fathom pull --dry-run --limit 5
 # Import local chat exports into a markdown folder
 ./scripts/totalrecall chat-export import --destination markdown-folder
 
+# Import Slack threads into the local JSON index
+./scripts/totalrecall slack import --destination local-index
+
+# Import GitHub activity into Strata
+./scripts/totalrecall github-activity import --limit 20
+
 # Import Fathom artifacts into the local JSON index destination
 ./scripts/totalrecall fathom pull --destination local-index --limit 5
 
@@ -113,6 +119,8 @@ ruff run main.ruff -- fathom pull --dry-run --limit 5
 ```
 totalrecall fathom pull [options]
 totalrecall chat-export import [options]
+totalrecall slack import [options]
+totalrecall github-activity import [options]
 totalrecall config validate [options]
 totalrecall doctor [options]
 totalrecall state inspect [options]
@@ -134,7 +142,7 @@ totalrecall state prune --before YYYY-MM-DD [options]
 | `--include-summary` | Include meeting summary in the note body |
 | `--include-action-items` | Include action items in the note body |
 | `--tag TAG` | Add an extra tag (repeatable; `udc` and `transcripts` are always added) |
-| `--provider ID` | Override provider selection for diagnostics (`fathom`, `chat-export`) |
+| `--provider ID` | Override provider selection for diagnostics (`fathom`, `chat-export`, `slack`, `github-activity`) |
 | `--destination ID` | Destination backend (`strata`, `markdown-folder`, `local-index`) |
 | `--log-format FORMAT` | Logging format: `text` (default) or `json` |
 | `--report-json PATH` | Write a machine-readable run report JSON artifact |
@@ -152,6 +160,7 @@ TotalRecall automatically retries transient HTTP failures when talking to Fathom
 - Jitter: up to `25ms` added per retry by default to de-synchronize concurrent runs
 - Attempts: up to `3` total attempts per request
 - Optional Fathom pacing: global requests-per-second cap across meeting and transcript requests
+- Optional Fathom worker pool: bounded parallel transcript fetching via `TOTALRECALL_FATHOM_TRANSCRIPT_WORKERS`
 - Tunable via `TOTALRECALL_RETRY_MAX_ATTEMPTS`, `TOTALRECALL_RETRY_BACKOFF_MS`, and `TOTALRECALL_RETRY_JITTER_MS`
 
 Endpoint-specific overrides are also available when you need tighter control over individual operations:
@@ -163,6 +172,7 @@ Endpoint-specific overrides are also available when you need tighter control ove
 - `TOTALRECALL_FATHOM_MEETINGS_TIMEOUT_MS`
 - `TOTALRECALL_FATHOM_TRANSCRIPT_TIMEOUT_MS`
 - `TOTALRECALL_FATHOM_REQUESTS_PER_SECOND`
+- `TOTALRECALL_FATHOM_TRANSCRIPT_WORKERS`
 - `TOTALRECALL_STRATA_HEALTH_TIMEOUT_MS`
 - `TOTALRECALL_STRATA_NOTE_TIMEOUT_MS`
 
@@ -194,7 +204,8 @@ Use `--report-json PATH` to persist a machine-readable run report that includes:
 
 - run metadata (`run_id`, `status`, `dry_run`, `duration_ms`)
 - aggregate counters (`fetched_artifacts`, `imported`, `updated_in_place`, `skipped_duplicates`, `missing_transcripts`, `failed`)
-- dry-run planning buckets (`would_import`, `would_update_in_place`, `would_skip_duplicates`, `would_skip_no_transcript`)
+- aggregate counters also include `skipped_filtered` and `reconciled_state`
+- dry-run planning buckets (`would_import`, `would_update_in_place`, `would_skip_duplicates`, `would_skip_filtered`, `would_skip_no_transcript`)
 - per-item errors (`source_id`, `title`, `category`, `error`) when failures occur
 
 ### Diagnostics
@@ -216,6 +227,31 @@ Use `totalrecall doctor` for the same checks with a workstation-oriented summary
 - `totalrecall state prune --before YYYY-MM-DD` removes older imports from sync state.
 - Both commands support encrypted state files automatically when `TOTALRECALL_STATE_ENCRYPT=1` and the matching key is available.
 
+## Import Policies
+
+Import policies let you normalize, filter, deduplicate, and reconcile imports across providers.
+
+- Mapping templates:
+  - `TOTALRECALL_MAPPING_TEMPLATE=default`
+  - `TOTALRECALL_MAPPING_TEMPLATE=dated-title`
+  - `TOTALRECALL_MAPPING_TEMPLATE=source-prefixed`
+- Tag profiles:
+  - `TOTALRECALL_TAG_PROFILE=default`
+  - `TOTALRECALL_TAG_PROFILE=engineering|product|research|ops`
+- Optional derived tags:
+  - `TOTALRECALL_TAG_FROM_PROJECTS=1`
+  - `TOTALRECALL_TAG_FROM_PARTICIPANTS=1`
+- Selective sync filters:
+  - `TOTALRECALL_FILTER_TITLE_PATTERNS=sprint,planning`
+  - `TOTALRECALL_FILTER_PARTICIPANTS=robert,casey`
+  - `TOTALRECALL_FILTER_PROJECTS=platform,openai/totalrecall`
+  - `TOTALRECALL_FILTER_TAGS=engineering,udc`
+- Dedup and reconciliation:
+  - `TOTALRECALL_DEDUP_TIME_WINDOW_DAYS=1`
+  - `TOTALRECALL_RECONCILE_DESTINATIONS=1`
+
+When reconciliation is enabled, TotalRecall can rebuild sync-state mappings from destination-side artifacts after local state loss, preventing duplicate note creation where destination metadata allows recovery.
+
 ## Configuration
 
 Configuration is resolved in this order (later overrides earlier):
@@ -229,13 +265,25 @@ Configuration is resolved in this order (later overrides earlier):
 | Variable | Description | Default |
 |----------|-------------|---------|
 | `FATHOM_API_KEY` | Your Fathom API key (required) | — |
-| `TOTALRECALL_PROVIDER` | Default provider backend (`fathom` or `chat-export`) | `fathom` |
+| `TOTALRECALL_PROVIDER` | Default provider backend (`fathom`, `chat-export`, `slack`, or `github-activity`) | `fathom` |
 | `TOTALRECALL_DESTINATION` | Default destination backend | `strata` |
 | `TOTALRECALL_CHAT_EXPORT_PATH` | Path to local chat export JSON | — |
+| `TOTALRECALL_SLACK_EXPORT_PATH` | Path to local Slack export JSON | — |
+| `TOTALRECALL_GITHUB_ACTIVITY_PATH` | Path to local GitHub activity export JSON | — |
 | `STRATA_API_BASE_URL` | Strata API base URL | `http://127.0.0.1:3939` |
 | `STRATA_API_TOKEN` | Optional Strata auth token | — |
 | `TOTALRECALL_MARKDOWN_OUTPUT_DIR` | Filesystem destination for markdown exports | — |
 | `TOTALRECALL_LOCAL_INDEX_DIR` | Filesystem destination for JSON index documents | — |
+| `TOTALRECALL_MAPPING_TEMPLATE` | Title mapping profile | `default` |
+| `TOTALRECALL_TAG_PROFILE` | Profile-based tagging rules | `default` |
+| `TOTALRECALL_FILTER_TITLE_PATTERNS` | Comma-separated title substring filters | — |
+| `TOTALRECALL_FILTER_PARTICIPANTS` | Comma-separated participant filters | — |
+| `TOTALRECALL_FILTER_PROJECTS` | Comma-separated project/team/repo filters | — |
+| `TOTALRECALL_FILTER_TAGS` | Comma-separated tag filters | — |
+| `TOTALRECALL_TAG_FROM_PROJECTS` | Add `project:*` tags from metadata | `false` |
+| `TOTALRECALL_TAG_FROM_PARTICIPANTS` | Add `person:*` tags from metadata | `false` |
+| `TOTALRECALL_DEDUP_TIME_WINDOW_DAYS` | Title/time-window dedup heuristic window | `1` |
+| `TOTALRECALL_RECONCILE_DESTINATIONS` | Rebuild state from destination artifacts when possible | `true` |
 | `TOTALRECALL_CONFIG` | Path to config file | `.totalrecall.local` |
 | `TOTALRECALL_STATE_PATH` | Path to sync state file | `~/.totalrecall-state.json` |
 | `TOTALRECALL_USE_KEYCHAIN` | Enable macOS Keychain lookups for secrets | `false` |
@@ -250,6 +298,7 @@ Configuration is resolved in this order (later overrides earlier):
 | `TOTALRECALL_RETRY_BACKOFF_MS` | Base retry backoff in milliseconds | `100` |
 | `TOTALRECALL_RETRY_JITTER_MS` | Additional retry jitter window in milliseconds | `25` |
 | `TOTALRECALL_FATHOM_REQUESTS_PER_SECOND` | Global Fathom request pacing cap (`0` disables pacing) | `0` |
+| `TOTALRECALL_FATHOM_TRANSCRIPT_WORKERS` | Bounded parallel transcript fetch worker count | `1` |
 | `TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS` | Retry cap for Fathom meetings list requests | `3` |
 | `TOTALRECALL_FATHOM_TRANSCRIPT_RETRY_MAX_ATTEMPTS` | Retry cap for Fathom transcript requests | `3` |
 | `TOTALRECALL_STRATA_HEALTH_RETRY_MAX_ATTEMPTS` | Retry cap for Strata health checks | `3` |
@@ -269,8 +318,20 @@ STRATA_API_BASE_URL=http://127.0.0.1:3939
 # TOTALRECALL_PROVIDER=fathom
 # TOTALRECALL_DESTINATION=strata
 # TOTALRECALL_CHAT_EXPORT_PATH=/path/to/chat-export.json
+# TOTALRECALL_SLACK_EXPORT_PATH=/path/to/slack-export.json
+# TOTALRECALL_GITHUB_ACTIVITY_PATH=/path/to/github-activity.json
 # TOTALRECALL_MARKDOWN_OUTPUT_DIR=/path/to/output-notes
 # TOTALRECALL_LOCAL_INDEX_DIR=/path/to/output-index
+# TOTALRECALL_MAPPING_TEMPLATE=default
+# TOTALRECALL_TAG_PROFILE=default
+# TOTALRECALL_FILTER_TITLE_PATTERNS=sprint,planning
+# TOTALRECALL_FILTER_PARTICIPANTS=robert,casey
+# TOTALRECALL_FILTER_PROJECTS=platform,openai/totalrecall
+# TOTALRECALL_FILTER_TAGS=engineering,udc
+# TOTALRECALL_TAG_FROM_PROJECTS=0
+# TOTALRECALL_TAG_FROM_PARTICIPANTS=0
+# TOTALRECALL_DEDUP_TIME_WINDOW_DAYS=1
+# TOTALRECALL_RECONCILE_DESTINATIONS=1
 # STRATA_API_TOKEN=your-token-here
 # TOTALRECALL_USE_KEYCHAIN=1
 # TOTALRECALL_STATE_ENCRYPT=1
@@ -280,6 +341,7 @@ STRATA_API_BASE_URL=http://127.0.0.1:3939
 # TOTALRECALL_RETRY_BACKOFF_MS=100
 # TOTALRECALL_RETRY_JITTER_MS=25
 # TOTALRECALL_FATHOM_REQUESTS_PER_SECOND=0
+# TOTALRECALL_FATHOM_TRANSCRIPT_WORKERS=1
 # TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS=3
 # TOTALRECALL_FATHOM_TRANSCRIPT_RETRY_MAX_ATTEMPTS=3
 # TOTALRECALL_STRATA_HEALTH_RETRY_MAX_ATTEMPTS=3

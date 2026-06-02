@@ -1,0 +1,91 @@
+# TotalRecall — Destination Reconciliation Helpers
+#
+# Rebuilds or recovers destination references from local destination files where feasible.
+
+from src.core.common import dict_get_or, str_contains, shell_quote, is_falseish
+
+func list_destination_files(directory_path) {
+	target := trim(to_string(directory_path))
+	if target == "" || is_falseish(path_exists(target)) {
+		return []
+	}
+	result := execute_status("sh -lc " + shell_quote("find " + shell_quote(target) + " -maxdepth 1 -type f | sort"))
+	if result.success != true {
+		return []
+	}
+	lines := split(trim(to_string(result.stdout)), "\n")
+	files := []
+	i := 0
+	while i < len(lines) {
+		line := trim(lines[i])
+		if line != "" {
+			files := push(files, line)
+		}
+		i := i + 1
+	}
+	return files
+}
+
+func basename(path_value) {
+	text := trim(to_string(path_value))
+	if text == "" {
+		return ""
+	}
+	parts := split(text, "/")
+	if len(parts) == 0 {
+		return text
+	}
+	return parts[len(parts) - 1]
+}
+
+func markdown_file_matches(path_value, source_value, source_id_value) {
+	try {
+		raw := read_file(path_value)
+		return str_contains(raw, "source: " + source_value + "\n") && str_contains(raw, "source_id: " + source_id_value + "\n")
+	} except err {
+		return false
+	}
+}
+
+func index_file_matches(path_value, source_value, source_id_value) {
+	try {
+		parsed := parse_json(read_file(path_value))
+		if type(parsed) == "dict" {
+			return trim(to_string(dict_get_or(parsed, "source", ""))) == source_value && trim(to_string(dict_get_or(parsed, "source_id", ""))) == source_id_value
+		}
+	} except err {
+		return false
+	}
+	return false
+}
+
+export func reconcile_destination_note_id(destination_id, config, artifact) {
+	source_value := trim(to_string(dict_get_or(artifact, "source", "")))
+	source_id_value := trim(to_string(dict_get_or(artifact, "source_id", "")))
+	if source_value == "" || source_id_value == "" {
+		return ""
+	}
+
+	if destination_id == "markdown-folder" {
+		files := list_destination_files(dict_get_or(config, "markdown_output_dir", ""))
+		i := 0
+		while i < len(files) {
+			if markdown_file_matches(files[i], source_value, source_id_value) {
+				return basename(files[i])
+			}
+			i := i + 1
+		}
+	}
+	if destination_id == "local-index" {
+		files := list_destination_files(dict_get_or(config, "local_index_dir", ""))
+		i := 0
+		while i < len(files) {
+			if index_file_matches(files[i], source_value, source_id_value) {
+				return basename(files[i])
+			}
+			i := i + 1
+		}
+	}
+
+	return ""
+}

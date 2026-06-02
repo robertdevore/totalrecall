@@ -1,0 +1,159 @@
+# TotalRecall — Local Slack Thread Provider
+#
+# Imports Slack-style thread export JSON into the common artifact model.
+
+from src.core.common import dict_get_or
+from src.core.artifact import new_artifact
+
+func parse_positive_int_or_default(raw_value, default_value) {
+	if type(raw_value) == "int" {
+		if raw_value > 0 {
+			return raw_value
+		}
+		return default_value
+	}
+	if type(raw_value) == "string" {
+		text := trim(raw_value)
+		if text == "" {
+			return default_value
+		}
+		try {
+			parsed := parse_int(text)
+			if parsed > 0 {
+				return parsed
+			}
+		} except err {
+			return default_value
+		}
+	}
+	return default_value
+}
+
+func parse_threads(data) {
+	if type(data) == "array" {
+		return data
+	}
+	if type(data) == "dict" {
+		threads := dict_get_or(data, "threads", null)
+		if type(threads) == "array" {
+			return threads
+		}
+		items := dict_get_or(data, "items", null)
+		if type(items) == "array" {
+			return items
+		}
+	}
+	return []
+}
+
+func thread_messages(thread) {
+	messages := dict_get_or(thread, "messages", null)
+	if type(messages) == "array" {
+		return messages
+	}
+	return []
+}
+
+func thread_participants(thread) {
+	participants := dict_get_or(thread, "participants", null)
+	if type(participants) == "array" {
+		return participants
+	}
+	values := []
+	messages := thread_messages(thread)
+	i := 0
+	while i < len(messages) {
+		message := messages[i]
+		if type(message) == "dict" {
+			user := trim(to_string(dict_get_or(message, "user", dict_get_or(message, "author", ""))))
+			if user != "" {
+				values := push(values, user)
+			}
+		}
+		i := i + 1
+	}
+	return values
+}
+
+func format_thread_markdown(thread) {
+	messages := thread_messages(thread)
+	body := "## Thread\n\n"
+	i := 0
+	while i < len(messages) {
+		message := messages[i]
+		if type(message) == "dict" {
+			user := trim(to_string(dict_get_or(message, "user", dict_get_or(message, "author", "Unknown"))))
+			ts := trim(to_string(dict_get_or(message, "ts", dict_get_or(message, "timestamp", ""))))
+			text := trim(to_string(dict_get_or(message, "text", dict_get_or(message, "content", ""))))
+			if ts != "" {
+				body := body + "**" + user + "** [" + ts + "]\n"
+			} else {
+				body := body + "**" + user + "**\n"
+			}
+			body := body + text + "\n\n"
+		}
+		i := i + 1
+	}
+	return body
+}
+
+export func pull_slack_threads(options) {
+	export_path := trim(to_string(dict_get_or(options, "slack_export_path", "")))
+	if export_path == "" {
+		return {"ok": false, "error": "Missing Slack export path", "artifacts": [], "missing_transcripts": 0, "failed": 0}
+	}
+	try {
+		parsed := parse_json(read_file(export_path))
+		threads := parse_threads(parsed)
+		limit := parse_positive_int_or_default(dict_get_or(options, "limit", 25), 25)
+		since := trim(to_string(dict_get_or(options, "since", "")))
+		base_tags := dict_get_or(options, "tags", ["udc", "slack"])
+		artifacts := []
+		i := 0
+		while i < len(threads) && len(artifacts) < limit {
+			thread := threads[i]
+			if type(thread) == "dict" {
+				created_at := trim(to_string(dict_get_or(thread, "created_at", dict_get_or(thread, "ts", ""))))
+				if since == "" || len(created_at) < 10 || substring(created_at, 0, 10) >= since {
+					thread_id := trim(to_string(dict_get_or(thread, "id", dict_get_or(thread, "thread_id", ""))))
+					title := trim(to_string(dict_get_or(thread, "title", dict_get_or(thread, "topic", "Untitled Slack Thread"))))
+					channel := trim(to_string(dict_get_or(thread, "channel", "")))
+					workspace := trim(to_string(dict_get_or(thread, "workspace", "")))
+					projects := []
+					if channel != "" {
+						projects := push(projects, channel)
+					}
+					if workspace != "" {
+						projects := push(projects, workspace)
+					}
+					metadata := {
+						"channel": channel,
+						"workspace": workspace,
+						"participants": thread_participants(thread),
+						"projects": projects,
+						"source_url": trim(to_string(dict_get_or(thread, "url", "")))
+					}
+					tags := ["udc", "slack"]
+					if type(base_tags) == "array" && len(base_tags) > 0 {
+						tags := base_tags
+					}
+					artifact := new_artifact(
+						"slack",
+						thread_id,
+						title,
+						created_at,
+						"slack_thread",
+						format_thread_markdown(thread),
+						tags,
+						metadata
+					)
+					artifacts := push(artifacts, artifact)
+				}
+			}
+			i := i + 1
+		}
+		return {"ok": true, "error": "", "artifacts": artifacts, "missing_transcripts": 0, "failed": 0}
+	} except err {
+		return {"ok": false, "error": "Failed to load Slack export: " + to_string(err), "artifacts": [], "missing_transcripts": 0, "failed": 0}
+	}
+}

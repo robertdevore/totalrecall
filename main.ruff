@@ -5,17 +5,20 @@
 # See README.md for full documentation.
 
 from src.core.common import is_trueish, is_falseish, dict_get_or, str_contains, str_starts_with, current_iso8601_utc
-from src.core.config import load_config, validate_config, validate_pipeline_config, mask_api_key
-from src.core.artifact import import_key, format_artifact_note_body
+from src.core.config import load_config, validate_pipeline_config, mask_api_key
+from src.core.artifact import import_key, format_artifact_note_body, new_artifact
 from src.core.sync_state import load_state_result, save_state_with_lock_and_crypto_options, is_imported, record_import
 from src.providers.fathom import pull_meetings
 from src.providers.chat_export import pull_chat_exports
+from src.providers.github_activity import pull_github_activity
 from src.destinations.strata import create_note_with_retry_settings, update_note_with_retry_settings, diagnose_strata_health_with_retry_settings
 from src.destinations.markdown_folder import create_markdown_file, update_markdown_file, diagnose_markdown_folder
 from src.destinations.local_index import create_index_document, update_index_document, diagnose_local_index
 from src.core.audit import append_audit_event
-from src.core.provider_registry import normalize_provider_id, command_to_provider_id, get_provider_definition
-from src.core.destination_registry import normalize_destination_id, get_destination_definition
+from src.core.provider_registry import normalize_provider_id, command_to_provider_id
+from src.core.destination_registry import normalize_destination_id
+from src.core.import_policy import build_import_policy, apply_mapping_profile, artifact_matches_filters, artifact_dedup_key, find_state_heuristic_duplicate
+from src.core.reconcile import reconcile_destination_note_id
 
 EXIT_OK := 0
 EXIT_USAGE := 1
@@ -195,6 +198,16 @@ func normalize_command(cli_args) {
 			return "chat-export import"
 		}
 	}
+	if first == "slack" {
+		if second == "" || second == "import" {
+			return "slack import"
+		}
+	}
+	if first == "github-activity" {
+		if second == "" || second == "import" {
+			return "github-activity import"
+		}
+	}
 	if first == "config" && second == "validate" {
 		return "config validate"
 	}
@@ -217,6 +230,8 @@ func print_usage() {
 	println("Usage:")
 	println("  totalrecall fathom pull [options]")
 	println("  totalrecall chat-export import [options]")
+	println("  totalrecall slack import [options]")
+	println("  totalrecall github-activity import [options]")
 	println("  totalrecall config validate [options]")
 	println("  totalrecall doctor [options]")
 	println("  totalrecall state inspect [options]")
@@ -245,6 +260,8 @@ func print_usage() {
 	println("Examples:")
 	println("  totalrecall fathom pull --since 2026-05-01 --limit 5")
 	println("  totalrecall chat-export import --destination markdown-folder")
+	println("  totalrecall slack import --destination markdown-folder")
+	println("  totalrecall github-activity import --destination local-index")
 	println("  totalrecall config validate --config .totalrecall.local")
 	println("  totalrecall doctor --output json")
 	println("  totalrecall state inspect --limit 10")
@@ -636,6 +653,12 @@ func normalize_runtime_config(command_name, config, cli_args, require_pull_secre
 	}
 	config["fathom_requests_per_second"] := dict_get_or(fathom_requests_per_second_result, "value", 0)
 
+	fathom_transcript_workers_result := parse_positive_int_setting(dict_get_or(config, "fathom_transcript_workers", 1), 1, "TOTALRECALL_FATHOM_TRANSCRIPT_WORKERS")
+	if is_falseish(dict_get_or(fathom_transcript_workers_result, "ok", false)) {
+		return {"ok": false, "config": config, "error": dict_get_or(fathom_transcript_workers_result, "error", "Invalid transcript worker value")}
+	}
+	config["fathom_transcript_workers"] := dict_get_or(fathom_transcript_workers_result, "value", 1)
+
 	fathom_meetings_retry_result := parse_positive_int_setting(dict_get_or(config, "fathom_meetings_retry_max_attempts", config["retry_max_attempts"]), config["retry_max_attempts"], "TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS")
 	if is_falseish(dict_get_or(fathom_meetings_retry_result, "ok", false)) {
 		return {"ok": false, "config": config, "error": dict_get_or(fathom_meetings_retry_result, "error", "Invalid meetings retry attempts value")}
@@ -913,6 +936,162 @@ func destination_diagnostic(config, destination_id) {
 	}
 }
 
+func parse_positive_int_or_default(raw_value, default_value) {
+	if type(raw_value) == "int" {
+		if raw_value > 0 {
+			return raw_value
+		}
+		return default_value
+	}
+	if type(raw_value) == "string" {
+		text := trim(raw_value)
+		if text == "" {
+			return default_value
+		}
+		try {
+			parsed := parse_int(text)
+			if parsed > 0 {
+				return parsed
+			}
+		} except err {
+			return default_value
+		}
+	}
+	return default_value
+}
+
+func slack_parse_threads(data) {
+	if type(data) == "array" {
+		return data
+	}
+	if type(data) == "dict" {
+		threads := dict_get_or(data, "threads", null)
+		if type(threads) == "array" {
+			return threads
+		}
+		items := dict_get_or(data, "items", null)
+		if type(items) == "array" {
+			return items
+		}
+	}
+	return []
+}
+
+func slack_thread_messages(thread) {
+	messages := dict_get_or(thread, "messages", null)
+	if type(messages) == "array" {
+		return messages
+	}
+	return []
+}
+
+func slack_thread_participants(thread) {
+	participants := dict_get_or(thread, "participants", null)
+	if type(participants) == "array" {
+		return participants
+	}
+	values := []
+	messages := slack_thread_messages(thread)
+	i := 0
+	while i < len(messages) {
+		message := messages[i]
+		if type(message) == "dict" {
+			user := trim(to_string(dict_get_or(message, "user", dict_get_or(message, "author", ""))))
+			if user != "" {
+				values := push(values, user)
+			}
+		}
+		i := i + 1
+	}
+	return values
+}
+
+func slack_format_thread_markdown(thread) {
+	messages := slack_thread_messages(thread)
+	body := "## Thread\n\n"
+	i := 0
+	while i < len(messages) {
+		message := messages[i]
+		if type(message) == "dict" {
+			user := trim(to_string(dict_get_or(message, "user", dict_get_or(message, "author", "Unknown"))))
+			ts := trim(to_string(dict_get_or(message, "ts", dict_get_or(message, "timestamp", ""))))
+			text := trim(to_string(dict_get_or(message, "text", dict_get_or(message, "content", ""))))
+			if ts != "" {
+				body := body + "**" + user + "** [" + ts + "]\n"
+			} else {
+				body := body + "**" + user + "**\n"
+			}
+			body := body + text + "\n\n"
+		}
+		i := i + 1
+	}
+	return body
+}
+
+func pull_slack_threads_vm_safe(options) {
+	export_path := trim(to_string(dict_get_or(options, "slack_export_path", "")))
+	if export_path == "" {
+		return {"ok": false, "error": "Missing Slack export path", "artifacts": [], "missing_transcripts": 0, "failed": 0}
+	}
+	try {
+		parsed := parse_json(read_file(export_path))
+		threads := slack_parse_threads(parsed)
+		if type(threads) != "array" {
+			return {"ok": false, "error": "Slack export did not contain a threads array", "artifacts": [], "missing_transcripts": 0, "failed": 0}
+		}
+		limit := parse_positive_int_or_default(dict_get_or(options, "limit", 25), 25)
+		since := trim(to_string(dict_get_or(options, "since", "")))
+		base_tags := dict_get_or(options, "tags", ["udc", "slack"])
+		artifacts := []
+		i := 0
+		while i < len(threads) && len(artifacts) < limit {
+			thread := threads[i]
+			if type(thread) == "dict" {
+				created_at := trim(to_string(dict_get_or(thread, "created_at", dict_get_or(thread, "ts", ""))))
+				if since == "" || len(created_at) < 10 || substring(created_at, 0, 10) >= since {
+					thread_id := trim(to_string(dict_get_or(thread, "id", dict_get_or(thread, "thread_id", ""))))
+					title := trim(to_string(dict_get_or(thread, "title", dict_get_or(thread, "topic", "Untitled Slack Thread"))))
+					channel := trim(to_string(dict_get_or(thread, "channel", "")))
+					workspace := trim(to_string(dict_get_or(thread, "workspace", "")))
+					projects := []
+					if channel != "" {
+						projects := push(projects, channel)
+					}
+					if workspace != "" {
+						projects := push(projects, workspace)
+					}
+					metadata := {
+						"channel": channel,
+						"workspace": workspace,
+						"participants": slack_thread_participants(thread),
+						"projects": projects,
+						"source_url": trim(to_string(dict_get_or(thread, "url", "")))
+					}
+					tags := ["udc", "slack"]
+					if type(base_tags) == "array" && len(base_tags) > 0 {
+						tags := base_tags
+					}
+					artifact := new_artifact(
+						"slack",
+						thread_id,
+						title,
+						created_at,
+						"slack_thread",
+						slack_format_thread_markdown(thread),
+						tags,
+						metadata
+					)
+					artifacts := push(artifacts, artifact)
+				}
+			}
+			i := i + 1
+		}
+		return {"ok": true, "error": "", "artifacts": artifacts, "missing_transcripts": 0, "failed": 0}
+	} except err {
+		return {"ok": false, "error": "Failed to load Slack export: " + to_string(err), "artifacts": [], "missing_transcripts": 0, "failed": 0}
+	}
+}
+
 func provider_fetch_result(config, provider_id) {
 	if provider_id == "fathom" {
 		return pull_meetings(dict_get_or(config, "fathom_api_key", ""), {
@@ -927,6 +1106,7 @@ func provider_fetch_result(config, provider_id) {
 			"retry_backoff_ms": dict_get_or(config, "retry_backoff_ms", 100),
 			"retry_jitter_ms": dict_get_or(config, "retry_jitter_ms", 25),
 			"fathom_requests_per_second": dict_get_or(config, "fathom_requests_per_second", 0),
+			"fathom_transcript_workers": dict_get_or(config, "fathom_transcript_workers", 1),
 			"fathom_meetings_retry_max_attempts": dict_get_or(config, "fathom_meetings_retry_max_attempts", 3),
 			"fathom_transcript_retry_max_attempts": dict_get_or(config, "fathom_transcript_retry_max_attempts", 3),
 			"fathom_meetings_timeout_ms": dict_get_or(config, "fathom_meetings_timeout_ms", 30000),
@@ -939,6 +1119,22 @@ func provider_fetch_result(config, provider_id) {
 			"since": dict_get_or(config, "since", ""),
 			"tags": dict_get_or(config, "tags", ["udc", "chat-exports"]),
 			"chat_export_path": dict_get_or(config, "chat_export_path", "")
+		})
+	}
+	if provider_id == "slack" {
+		return pull_slack_threads_vm_safe({
+			"limit": dict_get_or(config, "limit", 25),
+			"since": dict_get_or(config, "since", ""),
+			"tags": dict_get_or(config, "tags", ["udc", "slack"]),
+			"slack_export_path": dict_get_or(config, "slack_export_path", "")
+		})
+	}
+	if provider_id == "github-activity" {
+		return pull_github_activity({
+			"limit": dict_get_or(config, "limit", 25),
+			"since": dict_get_or(config, "since", ""),
+			"tags": dict_get_or(config, "tags", ["udc", "github"]),
+			"github_activity_path": dict_get_or(config, "github_activity_path", "")
 		})
 	}
 	return {"ok": false, "error": "Unsupported provider: " + provider_id, "artifacts": [], "missing_transcripts": 0, "failed": 0}
@@ -1118,8 +1314,11 @@ func run_diagnostics_command(config, cli_args, command_name) {
 			"state_path": state_path,
 			"strata_api_base_url": dict_get_or(output_config, "strata_api_base_url", ""),
 			"chat_export_path": trim(to_string(dict_get_or(output_config, "chat_export_path", ""))),
+			"slack_export_path": trim(to_string(dict_get_or(output_config, "slack_export_path", ""))),
+			"github_activity_path": trim(to_string(dict_get_or(output_config, "github_activity_path", ""))),
 			"markdown_output_dir": trim(to_string(dict_get_or(output_config, "markdown_output_dir", ""))),
 			"local_index_dir": trim(to_string(dict_get_or(output_config, "local_index_dir", ""))),
+			"fathom_transcript_workers": dict_get_or(output_config, "fathom_transcript_workers", 1),
 			"fathom_api_key": mask_api_key(dict_get_or(output_config, "fathom_api_key", "")),
 			"strata_api_token": mask_api_key(dict_get_or(output_config, "strata_api_token", "")),
 			"use_keychain": config_flag_enabled(dict_get_or(output_config, "use_keychain", false)),
@@ -1341,6 +1540,8 @@ func build_empty_report(config, status_value, dry_run, duration_ms) {
 			"imported": 0,
 			"updated_in_place": 0,
 			"skipped_duplicates": 0,
+			"skipped_filtered": 0,
+			"reconciled_state": 0,
 			"missing_transcripts": 0,
 			"failed": 0
 		},
@@ -1348,6 +1549,7 @@ func build_empty_report(config, status_value, dry_run, duration_ms) {
 			"would_import": [],
 			"would_update_in_place": [],
 			"would_skip_duplicates": [],
+			"would_skip_filtered": [],
 			"would_skip_no_transcript": []
 		},
 		"errors": []
@@ -1367,6 +1569,7 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 	force := dict_get_or(config, "force", false)
 	run_started_ms := time()
 	destination_id := dict_get_or(config, "destination_type", "strata")
+	policy := build_import_policy(config)
 
 	if verbose {
 		println("TotalRecall v0.1.0")
@@ -1385,7 +1588,7 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 		println("State: " + dict_get_or(config, "state_path", ""))
 		println("Retry: attempts=" + to_string(dict_get_or(config, "retry_max_attempts", 3)) + ", backoff_ms=" + to_string(dict_get_or(config, "retry_backoff_ms", 100)) + ", jitter_ms=" + to_string(dict_get_or(config, "retry_jitter_ms", 25)))
 		if provider_id == "fathom" {
-			println("Fathom pacing: requests_per_second=" + to_string(dict_get_or(config, "fathom_requests_per_second", 0)))
+			println("Fathom pacing: requests_per_second=" + to_string(dict_get_or(config, "fathom_requests_per_second", 0)) + ", transcript_workers=" + to_string(dict_get_or(config, "fathom_transcript_workers", 1)))
 		}
 		if dry_run {
 			println("Mode: DRY RUN")
@@ -1444,7 +1647,7 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 	state_result := load_state_result(dict_get_or(config, "state_path", ""), build_crypto_options(config))
 	if is_falseish(dict_get_or(state_result, "ok", false)) {
 		err := dict_get_or(state_result, "error", "Failed to read sync state")
-		command_fail_and_exit(config, "fathom pull", err, classify_error_exit_code(err, EXIT_WRITE), {})
+		command_fail_and_exit(config, command_name, err, classify_error_exit_code(err, EXIT_WRITE), {})
 	}
 	state := dict_get_or(state_result, "state", {"imports": {}})
 	emit_structured_log(config, "state_load", "", "Sync state loaded", 0)
@@ -1528,30 +1731,93 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 	imported := 0
 	updated := 0
 	skipped_duplicates := 0
+	skipped_filtered := 0
 	failed := 0
 	failure_exit_code := EXIT_WRITE
 	would_import := []
 	would_update := []
 	would_skip_duplicates := []
+	would_skip_filtered := []
 	would_skip_no_transcript := []
 	imported_notes := []
 	failed_items := []
 	stopped_early := false
 	stopped_reason := ""
 	max_failures := dict_get_or(config, "max_failures", 0)
+	reconciled_state := 0
+	seen_dedup_keys := {}
 
 	ai := 0
 	while ai < len(artifacts) {
-		artifact := artifacts[ai]
+		artifact := apply_mapping_profile(artifacts[ai], policy)
 		key := import_key(artifact)
 		title := dict_get_or(artifact, "title", "")
 		source_id := dict_get_or(artifact, "source_id", "")
+		filter_result := artifact_matches_filters(artifact, policy)
+		if is_falseish(dict_get_or(filter_result, "ok", false)) {
+			if dry_run {
+				would_skip_filtered := push(would_skip_filtered, title)
+			} else {
+				skipped_filtered := skipped_filtered + 1
+				require_audit_event(config, "artifact_skipped", {
+					"run_id": dict_get_or(config, "run_id", ""),
+					"provider": provider_id,
+					"destination": destination_id,
+					"source_id": source_id,
+					"title": title,
+					"reason": "filter:" + dict_get_or(filter_result, "reason", "")
+				})
+			}
+			ai := ai + 1
+			continue
+		}
+
+		dedup_key := artifact_dedup_key(artifact)
+		if has_key(seen_dedup_keys, dedup_key) == 1 {
+			if dry_run {
+				would_skip_duplicates := push(would_skip_duplicates, title)
+			} else {
+				skipped_duplicates := skipped_duplicates + 1
+				require_audit_event(config, "artifact_skipped", {
+					"run_id": dict_get_or(config, "run_id", ""),
+					"provider": provider_id,
+					"destination": destination_id,
+					"source_id": source_id,
+					"title": title,
+					"reason": "heuristic_batch_duplicate"
+				})
+			}
+			ai := ai + 1
+			continue
+		}
+		seen_dedup_keys[dedup_key] := true
+
 		already_imported := is_trueish(is_imported(state, key))
 		existing_note_id := ""
+		duplicate_reason := ""
+		reconciled_imported_at := ""
 		if already_imported {
 			imports_map := dict_get_or(state, "imports", {})
 			existing_entry := dict_get_or(imports_map, key, {})
 			existing_note_id := trim(to_string(dict_get_or(existing_entry, "note_id", "")))
+			reconciled_imported_at := trim(to_string(dict_get_or(existing_entry, "imported_at", "")))
+		} else {
+			heuristic_match := find_state_heuristic_duplicate(state, artifact, policy)
+			if is_trueish(dict_get_or(heuristic_match, "ok", false)) {
+				already_imported := true
+				duplicate_reason := dict_get_or(heuristic_match, "reason", "title_time_window")
+				existing_entry := dict_get_or(heuristic_match, "entry", {})
+				existing_note_id := trim(to_string(dict_get_or(existing_entry, "note_id", "")))
+				reconciled_imported_at := trim(to_string(dict_get_or(existing_entry, "imported_at", "")))
+			} else if dict_get_or(policy, "reconcile_destinations", true) == true {
+				reconciled_note_id := reconcile_destination_note_id(destination_id, config, artifact)
+				if reconciled_note_id != "" {
+					already_imported := true
+					duplicate_reason := "destination_reconcile"
+					existing_note_id := reconciled_note_id
+					reconciled_imported_at := current_iso8601_utc()
+				}
+			}
 		}
 
 		if trim(dict_get_or(artifact, "body", "")) == "" {
@@ -1578,14 +1844,33 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 				would_skip_duplicates := push(would_skip_duplicates, title)
 			} else {
 				skipped_duplicates := skipped_duplicates + 1
+				if duplicate_reason != "" {
+					reconciled_state := reconciled_state + 1
+					state := record_import(state, key, provider_id, source_id, title, destination_id, existing_note_id, reconciled_imported_at)
+					saved_checkpoint := save_state_with_lock_and_crypto_options(
+						dict_get_or(config, "state_path", ""),
+						state,
+						{},
+						build_crypto_options(config)
+					)
+					if is_falseish(saved_checkpoint) {
+						command_fail_and_exit(config, command_name, "Failed to save sync state to " + dict_get_or(config, "state_path", ""), EXIT_WRITE, {})
+					}
+				}
 				if verbose {
 					println("Skipping (already imported): " + title)
 				}
+				duplicate_label := "duplicate"
+				if duplicate_reason != "" {
+					duplicate_label := duplicate_label + ":" + duplicate_reason
+				}
 				require_audit_event(config, "artifact_skipped", {
 					"run_id": dict_get_or(config, "run_id", ""),
+					"provider": provider_id,
+					"destination": destination_id,
 					"source_id": source_id,
 					"title": title,
-					"reason": "duplicate"
+					"reason": duplicate_label
 				})
 			}
 			ai := ai + 1
@@ -1704,7 +1989,7 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 		report_status := "failed"
 	}
 
-	report_payload := {
+		report_payload := {
 		"command": command_name,
 		"provider": provider_id,
 		"destination": destination_id,
@@ -1717,6 +2002,8 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 			"imported": imported,
 			"updated_in_place": updated,
 			"skipped_duplicates": skipped_duplicates,
+			"skipped_filtered": skipped_filtered,
+			"reconciled_state": reconciled_state,
 			"missing_transcripts": missing_transcripts,
 			"failed": failed
 		},
@@ -1724,6 +2011,7 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 			"would_import": would_import,
 			"would_update_in_place": would_update,
 			"would_skip_duplicates": would_skip_duplicates,
+			"would_skip_filtered": would_skip_filtered,
 			"would_skip_no_transcript": would_skip_no_transcript
 		},
 		"errors": failed_items,
@@ -1857,6 +2145,14 @@ func main() {
 	}
 	if command_name == "chat-export import" {
 		run_provider_sync_command(command_name, "chat-export", config, cli_args)
+		return
+	}
+	if command_name == "slack import" {
+		run_provider_sync_command(command_name, "slack", config, cli_args)
+		return
+	}
+	if command_name == "github-activity import" {
+		run_provider_sync_command(command_name, "github-activity", config, cli_args)
 		return
 	}
 

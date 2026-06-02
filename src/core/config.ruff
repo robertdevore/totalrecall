@@ -23,6 +23,7 @@ DEFAULT_RETRY_MAX_ATTEMPTS := 3
 DEFAULT_RETRY_BACKOFF_MS := 100
 DEFAULT_RETRY_JITTER_MS := 25
 DEFAULT_FATHOM_REQUESTS_PER_SECOND := 0
+DEFAULT_FATHOM_TRANSCRIPT_WORKERS := 1
 DEFAULT_FATHOM_MEETINGS_TIMEOUT_MS := 30000
 DEFAULT_FATHOM_TRANSCRIPT_TIMEOUT_MS := 30000
 DEFAULT_STRATA_HEALTH_TIMEOUT_MS := 5000
@@ -129,10 +130,22 @@ export func load_config(config_path_override) {
 		"fathom_api_key": "",
 		"fathom_api_base": DEFAULT_FATHOM_API_BASE,
 		"chat_export_path": "",
+		"slack_export_path": "",
+		"github_activity_path": "",
 		"strata_api_base_url": DEFAULT_STRATA_API_BASE_URL,
 		"strata_api_token": "",
 		"markdown_output_dir": "",
 		"local_index_dir": "",
+		"mapping_template": "default",
+		"tag_profile": "default",
+		"filter_title_patterns": "",
+		"filter_participants": "",
+		"filter_projects": "",
+		"filter_tags": "",
+		"tag_from_projects": false,
+		"tag_from_participants": false,
+		"dedup_time_window_days": 1,
+		"reconcile_destinations": true,
 		"use_keychain": false,
 		"keychain_command": DEFAULT_KEYCHAIN_COMMAND,
 		"fathom_keychain_service": DEFAULT_FATHOM_KEYCHAIN_SERVICE,
@@ -154,6 +167,7 @@ export func load_config(config_path_override) {
 		"retry_backoff_ms": DEFAULT_RETRY_BACKOFF_MS,
 		"retry_jitter_ms": DEFAULT_RETRY_JITTER_MS,
 		"fathom_requests_per_second": DEFAULT_FATHOM_REQUESTS_PER_SECOND,
+		"fathom_transcript_workers": DEFAULT_FATHOM_TRANSCRIPT_WORKERS,
 		"fathom_meetings_retry_max_attempts": "",
 		"fathom_transcript_retry_max_attempts": "",
 		"strata_health_retry_max_attempts": "",
@@ -192,6 +206,12 @@ export func load_config(config_path_override) {
 	if is_trueish(has_key(file_config, "TOTALRECALL_CHAT_EXPORT_PATH")) {
 		config["chat_export_path"] := trim(to_string(file_config["TOTALRECALL_CHAT_EXPORT_PATH"]))
 	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_SLACK_EXPORT_PATH")) {
+		config["slack_export_path"] := trim(to_string(file_config["TOTALRECALL_SLACK_EXPORT_PATH"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_GITHUB_ACTIVITY_PATH")) {
+		config["github_activity_path"] := trim(to_string(file_config["TOTALRECALL_GITHUB_ACTIVITY_PATH"]))
+	}
 	if is_trueish(has_key(file_config, "STRATA_API_BASE_URL")) {
 		config["strata_api_base_url"] := trim(to_string(file_config["STRATA_API_BASE_URL"]))
 	}
@@ -203,6 +223,36 @@ export func load_config(config_path_override) {
 	}
 	if is_trueish(has_key(file_config, "TOTALRECALL_LOCAL_INDEX_DIR")) {
 		config["local_index_dir"] := trim(to_string(file_config["TOTALRECALL_LOCAL_INDEX_DIR"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_MAPPING_TEMPLATE")) {
+		config["mapping_template"] := trim(to_string(file_config["TOTALRECALL_MAPPING_TEMPLATE"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_TAG_PROFILE")) {
+		config["tag_profile"] := trim(to_string(file_config["TOTALRECALL_TAG_PROFILE"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_FILTER_TITLE_PATTERNS")) {
+		config["filter_title_patterns"] := trim(to_string(file_config["TOTALRECALL_FILTER_TITLE_PATTERNS"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_FILTER_PARTICIPANTS")) {
+		config["filter_participants"] := trim(to_string(file_config["TOTALRECALL_FILTER_PARTICIPANTS"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_FILTER_PROJECTS")) {
+		config["filter_projects"] := trim(to_string(file_config["TOTALRECALL_FILTER_PROJECTS"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_FILTER_TAGS")) {
+		config["filter_tags"] := trim(to_string(file_config["TOTALRECALL_FILTER_TAGS"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_TAG_FROM_PROJECTS")) {
+		config["tag_from_projects"] := trim(to_string(file_config["TOTALRECALL_TAG_FROM_PROJECTS"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_TAG_FROM_PARTICIPANTS")) {
+		config["tag_from_participants"] := trim(to_string(file_config["TOTALRECALL_TAG_FROM_PARTICIPANTS"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_DEDUP_TIME_WINDOW_DAYS")) {
+		config["dedup_time_window_days"] := trim(to_string(file_config["TOTALRECALL_DEDUP_TIME_WINDOW_DAYS"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_RECONCILE_DESTINATIONS")) {
+		config["reconcile_destinations"] := trim(to_string(file_config["TOTALRECALL_RECONCILE_DESTINATIONS"]))
 	}
 	if is_trueish(has_key(file_config, "TOTALRECALL_USE_KEYCHAIN")) {
 		config["use_keychain"] := trim(to_string(file_config["TOTALRECALL_USE_KEYCHAIN"]))
@@ -255,6 +305,9 @@ export func load_config(config_path_override) {
 	if is_trueish(has_key(file_config, "TOTALRECALL_FATHOM_REQUESTS_PER_SECOND")) {
 		config["fathom_requests_per_second"] := trim(to_string(file_config["TOTALRECALL_FATHOM_REQUESTS_PER_SECOND"]))
 	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_FATHOM_TRANSCRIPT_WORKERS")) {
+		config["fathom_transcript_workers"] := trim(to_string(file_config["TOTALRECALL_FATHOM_TRANSCRIPT_WORKERS"]))
+	}
 	if is_trueish(has_key(file_config, "TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS")) {
 		config["fathom_meetings_retry_max_attempts"] := trim(to_string(file_config["TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS"]))
 	}
@@ -299,6 +352,14 @@ export func load_config(config_path_override) {
 	if env_chat_export_path != "" {
 		config["chat_export_path"] := env_chat_export_path
 	}
+	env_slack_export_path := trim(env("TOTALRECALL_SLACK_EXPORT_PATH"))
+	if env_slack_export_path != "" {
+		config["slack_export_path"] := env_slack_export_path
+	}
+	env_github_activity_path := trim(env("TOTALRECALL_GITHUB_ACTIVITY_PATH"))
+	if env_github_activity_path != "" {
+		config["github_activity_path"] := env_github_activity_path
+	}
 
 	env_strata_url := trim(env("STRATA_API_BASE_URL"))
 	if env_strata_url != "" {
@@ -316,6 +377,46 @@ export func load_config(config_path_override) {
 	env_local_index_dir := trim(env("TOTALRECALL_LOCAL_INDEX_DIR"))
 	if env_local_index_dir != "" {
 		config["local_index_dir"] := env_local_index_dir
+	}
+	env_mapping_template := trim(env("TOTALRECALL_MAPPING_TEMPLATE"))
+	if env_mapping_template != "" {
+		config["mapping_template"] := env_mapping_template
+	}
+	env_tag_profile := trim(env("TOTALRECALL_TAG_PROFILE"))
+	if env_tag_profile != "" {
+		config["tag_profile"] := env_tag_profile
+	}
+	env_filter_title_patterns := trim(env("TOTALRECALL_FILTER_TITLE_PATTERNS"))
+	if env_filter_title_patterns != "" {
+		config["filter_title_patterns"] := env_filter_title_patterns
+	}
+	env_filter_participants := trim(env("TOTALRECALL_FILTER_PARTICIPANTS"))
+	if env_filter_participants != "" {
+		config["filter_participants"] := env_filter_participants
+	}
+	env_filter_projects := trim(env("TOTALRECALL_FILTER_PROJECTS"))
+	if env_filter_projects != "" {
+		config["filter_projects"] := env_filter_projects
+	}
+	env_filter_tags := trim(env("TOTALRECALL_FILTER_TAGS"))
+	if env_filter_tags != "" {
+		config["filter_tags"] := env_filter_tags
+	}
+	env_tag_from_projects := trim(env("TOTALRECALL_TAG_FROM_PROJECTS"))
+	if env_tag_from_projects != "" {
+		config["tag_from_projects"] := env_tag_from_projects
+	}
+	env_tag_from_participants := trim(env("TOTALRECALL_TAG_FROM_PARTICIPANTS"))
+	if env_tag_from_participants != "" {
+		config["tag_from_participants"] := env_tag_from_participants
+	}
+	env_dedup_time_window_days := trim(env("TOTALRECALL_DEDUP_TIME_WINDOW_DAYS"))
+	if env_dedup_time_window_days != "" {
+		config["dedup_time_window_days"] := env_dedup_time_window_days
+	}
+	env_reconcile_destinations := trim(env("TOTALRECALL_RECONCILE_DESTINATIONS"))
+	if env_reconcile_destinations != "" {
+		config["reconcile_destinations"] := env_reconcile_destinations
 	}
 	env_use_keychain := trim(env("TOTALRECALL_USE_KEYCHAIN"))
 	if env_use_keychain != "" {
@@ -383,6 +484,10 @@ export func load_config(config_path_override) {
 	env_fathom_requests_per_second := trim(env("TOTALRECALL_FATHOM_REQUESTS_PER_SECOND"))
 	if env_fathom_requests_per_second != "" {
 		config["fathom_requests_per_second"] := env_fathom_requests_per_second
+	}
+	env_fathom_transcript_workers := trim(env("TOTALRECALL_FATHOM_TRANSCRIPT_WORKERS"))
+	if env_fathom_transcript_workers != "" {
+		config["fathom_transcript_workers"] := env_fathom_transcript_workers
 	}
 	env_fathom_meetings_retry := trim(env("TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS"))
 	if env_fathom_meetings_retry != "" {
@@ -494,6 +599,12 @@ export func validate_pipeline_config(config, provider_id, destination_id) {
 	}
 	if provider_id == "chat-export" && trim(to_string(dict_get_or(config, "chat_export_path", ""))) == "" {
 		return "Missing chat export path. Set TOTALRECALL_CHAT_EXPORT_PATH environment variable or add it to .totalrecall.local"
+	}
+	if provider_id == "slack" && trim(to_string(dict_get_or(config, "slack_export_path", ""))) == "" {
+		return "Missing Slack export path. Set TOTALRECALL_SLACK_EXPORT_PATH."
+	}
+	if provider_id == "github-activity" && trim(to_string(dict_get_or(config, "github_activity_path", ""))) == "" {
+		return "Missing GitHub activity path. Set TOTALRECALL_GITHUB_ACTIVITY_PATH."
 	}
 	if destination_id == "markdown-folder" && trim(to_string(dict_get_or(config, "markdown_output_dir", ""))) == "" {
 		return "Missing markdown output directory. Set TOTALRECALL_MARKDOWN_OUTPUT_DIR."

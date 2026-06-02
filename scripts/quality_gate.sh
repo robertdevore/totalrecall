@@ -12,7 +12,14 @@ export RUFF_BIN
 
 "$RUFF_BIN" test
 scripts/check_python_harness_coverage.sh
+python3 tests/fathom_pagination_harness.py
 python3 tests/fathom_pacing_harness.py
+python3 tests/fathom_transcript_workers_harness.py
+python3 tests/chat_export_markdown_harness.py
+python3 tests/local_index_harness.py
+python3 tests/slack_policy_harness.py
+python3 tests/reconciliation_harness.py
+python3 tests/github_activity_local_index_harness.py
 python3 tests/state_concurrency_harness.py
 scripts/smoke_retry_e2e.sh
 scripts/totalrecall --help >/dev/null

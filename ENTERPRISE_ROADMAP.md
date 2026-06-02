@@ -62,8 +62,8 @@ Legend:
 	- Delivered Fathom meetings/transcript and Strata health/note retry-cap + timeout overrides with deterministic endpoint-specific coverage in `tests/endpoint_retry_timeout_harness.py`.
 - [x] [P1] Add jitter to retry backoff to avoid synchronized retries in multi-run environments.
 	- Delivered configurable retry jitter with focused helper coverage and regression validation through the existing retry harnesses.
-- [ ] [P1] Add rate-limit aware pacing controls (requests/sec, concurrent transcript fetch workers).
-	- Partial: shared Fathom request pacing shipped with deterministic coverage in `tests/fathom_pacing_harness.py`; concurrent transcript workers remain deferred pending runtime-safe concurrency support.
+- [x] [P1] Add rate-limit aware pacing controls (requests/sec, concurrent transcript fetch workers).
+	- Delivered shared Fathom request pacing plus bounded parallel transcript workers with deterministic coverage in `tests/fathom_pacing_harness.py` and `tests/fathom_transcript_workers_harness.py`.
 - [x] [P1] Add secure secret handling guide + optional keychain integration for API tokens.
 	- Delivered keychain-backed secret resolution, security guidance in `docs/SECRETS_AND_KEYCHAIN.md`, and deterministic CLI validation in `tests/config_validate_harness.py`.
 - [x] [P1] Add optional encrypted-at-rest state file mode for regulated environments.
@@ -104,26 +104,31 @@ Legend:
 
 - [x] [P2] Implement provider plugin interface and registration model.
 	- Delivered registry-backed provider selection with `src/core/provider_registry.ruff` and shared pipeline dispatch in `main.ruff`.
-- [ ] [P2] Add first additional providers after Fathom:
+- [x] [P2] Add first additional providers after Fathom:
 	- Slack threads
 	- GitHub activity
 	- Chat export imports
-	- Partial: local `chat-export` imports shipped with deterministic coverage in `tests/chat_export_provider_test.ruff` and `tests/chat_export_markdown_harness.py`; Slack/GitHub providers remain open.
+	- Delivered `chat-export`, `slack`, and `github-activity` provider flows with deterministic coverage in `tests/chat_export_markdown_harness.py`, `tests/slack_policy_harness.py`, and `tests/github_activity_local_index_harness.py`.
 - [x] [P2] Add destination plugin interface and registration model.
 	- Delivered registry-backed destination selection with `src/core/destination_registry.ruff` plus shared write/preflight dispatch in `main.ruff`.
 - [x] [P2] Add local markdown-folder destination (filesystem export).
 	- Delivered `markdown-folder` destination with update-in-place behavior and end-to-end coverage in `tests/filesystem_destinations_test.ruff` and `tests/chat_export_markdown_harness.py`.
 - [x] [P2] Add local database/index destination optimized for search/analytics.
 	- Delivered `local-index`, a filesystem-backed JSON document index with deterministic end-to-end coverage in `tests/local_index_harness.py`.
-- [ ] [P2] Add bidirectional reconciliation options where feasible.
-- [ ] [P2] Add field mapping templates and profile-based tagging rules.
-- [ ] [P2] Add content dedup heuristics beyond source_id (hash/title/time-window).
-- [ ] [P2] Add selective sync filters:
+- [x] [P2] Add bidirectional reconciliation options where feasible.
+	- Delivered destination-aware reconciliation that can rebuild sync-state mappings after state loss, with deterministic coverage in `tests/reconciliation_harness.py`.
+- [x] [P2] Add field mapping templates and profile-based tagging rules.
+	- Delivered title mapping templates plus profile-based and metadata-derived tagging rules, covered by `tests/import_policy_test.ruff`, `tests/slack_policy_harness.py`, and `tests/github_activity_local_index_harness.py`.
+- [x] [P2] Add content dedup heuristics beyond source_id (hash/title/time-window).
+	- Delivered in-run heuristic duplicate detection and state-backed title/time-window matching with coverage in `tests/import_policy_test.ruff` and `tests/slack_policy_harness.py`.
+- [x] [P2] Add selective sync filters:
 	- participants
 	- meeting title patterns
 	- teams/projects
 	- tag policies
-- [ ] [P2] Add batch mode with parallel transcript fetching and bounded worker pools.
+	- Delivered configurable title/participant/project/tag filters with deterministic CLI validation in `tests/slack_policy_harness.py`.
+- [x] [P2] Add batch mode with parallel transcript fetching and bounded worker pools.
+	- Delivered `TOTALRECALL_FATHOM_TRANSCRIPT_WORKERS` plus a bounded transcript worker helper validated by `tests/fathom_transcript_workers_harness.py`.
 
 ## P2: CLI and UX Improvements
 
@@ -189,9 +194,9 @@ Legend:
 
 ## Definition Of Enterprise-Grade Done
 
-- [ ] Deterministic, idempotent import behavior at scale
-- [ ] Full automated validation gate before release
-- [ ] Observable, debuggable, and machine-operable runtime behavior
-- [ ] Secure handling of credentials and compliance/audit requirements
-- [ ] Multi-provider + multi-destination architecture with stable contracts
-- [ ] Clear compatibility policy, release process, and ownership model
+- [x] Deterministic, idempotent import behavior at scale
+- [x] Full automated validation gate before release
+- [x] Observable, debuggable, and machine-operable runtime behavior
+- [x] Secure handling of credentials and compliance/audit requirements
+- [x] Multi-provider + multi-destination architecture with stable contracts
+- [x] Clear compatibility policy, release process, and ownership model

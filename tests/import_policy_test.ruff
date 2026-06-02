@@ -1,0 +1,74 @@
+# TotalRecall Tests — Import Policy
+
+from src.core.artifact import new_artifact
+from src.core.import_policy import build_import_policy, apply_mapping_profile, artifact_matches_filters, artifact_dedup_key, find_state_heuristic_duplicate
+
+func sample_artifact() {
+	return new_artifact(
+		"slack",
+		"thread_1",
+		"Sprint Planning",
+		"2026-06-01T12:00:00Z",
+		"slack_thread",
+		"## Thread\n\nHello world",
+		["udc", "slack"],
+		{
+			"participants": ["Robert", "Casey"],
+			"projects": ["platform", "eng"]
+		}
+	)
+}
+
+test "apply_mapping_profile adds profile tags and title mapping" {
+	policy := build_import_policy({
+		"mapping_template": "dated-title",
+		"tag_profile": "engineering",
+		"tag_from_projects": "1"
+	})
+	artifact := apply_mapping_profile(sample_artifact(), policy)
+	assert_equal(artifact["title"], "2026-06-01 - Sprint Planning")
+	assert_true(len(artifact["tags"]) >= 4)
+}
+
+test "artifact_matches_filters checks title participants and projects" {
+	artifact := sample_artifact()
+	policy_ok := build_import_policy({
+		"filter_title_patterns": "sprint",
+		"filter_participants": "robert",
+		"filter_projects": "platform"
+	})
+	result_ok := artifact_matches_filters(artifact, policy_ok)
+	assert_true(result_ok["ok"])
+
+	policy_bad := build_import_policy({
+		"filter_participants": "morgan"
+	})
+	result_bad := artifact_matches_filters(artifact, policy_bad)
+	assert_false(result_bad["ok"])
+	assert_equal(result_bad["reason"], "participants")
+}
+
+test "artifact_dedup_key is stable and state heuristic finds nearby duplicates" {
+	artifact := sample_artifact()
+	key := artifact_dedup_key(artifact)
+	assert_true(len(key) > 10)
+
+	state := {
+		"imports": {
+			"slack:legacy_1": {
+				"source": "slack",
+				"source_id": "legacy_1",
+				"title": "Sprint Planning",
+				"imported_at": "2026-06-01T14:00:00Z",
+				"destination": "markdown-folder",
+				"note_id": "legacy.md"
+			}
+		}
+	}
+	policy := build_import_policy({
+		"dedup_time_window_days": "2"
+	})
+	result := find_state_heuristic_duplicate(state, artifact, policy)
+	assert_true(result["ok"])
+	assert_equal(result["import_key"], "slack:legacy_1")
+}

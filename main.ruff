@@ -129,6 +129,7 @@ func print_usage() {
 	println("  Set FATHOM_API_KEY environment variable or add it to .totalrecall.local")
 	println("  Set STRATA_API_BASE_URL to override Strata API URL (default: http://127.0.0.1:3939)")
 	println("  Set TOTALRECALL_RETRY_MAX_ATTEMPTS and TOTALRECALL_RETRY_BACKOFF_MS to tune retries")
+	println("  Set TOTALRECALL_FATHOM_REQUESTS_PER_SECOND to pace Fathom API calls")
 	println("  Set TOTALRECALL_LOG_FORMAT to text or json")
 	println("")
 	println("Example:")
@@ -229,6 +230,48 @@ func parse_positive_int_setting(raw_value, default_value, setting_name) {
 	return {"ok": false, "value": default_value, "error": "Invalid " + setting_name + " value type. Use a positive integer."}
 }
 
+func parse_non_negative_int_setting(raw_value, default_value, setting_name) {
+	if raw_value == "" {
+		return {"ok": true, "value": default_value, "error": ""}
+	}
+
+	if type(raw_value) == "string" {
+		parsed := trim(raw_value)
+		if parsed == "" {
+			return {"ok": true, "value": default_value, "error": ""}
+		}
+
+		try {
+			as_int := parse_int(parsed)
+			if as_int >= 0 {
+				return {"ok": true, "value": as_int, "error": ""}
+			}
+			return {"ok": false, "value": default_value, "error": "Invalid " + setting_name + " value: " + parsed + ". Use a non-negative integer."}
+		} except err {
+			return {"ok": false, "value": default_value, "error": "Invalid " + setting_name + " value: " + parsed + ". Use a non-negative integer."}
+		}
+	}
+
+	if type(raw_value) == "int" {
+		if raw_value >= 0 {
+			return {"ok": true, "value": raw_value, "error": ""}
+		}
+		return {"ok": false, "value": default_value, "error": "Invalid " + setting_name + " value: " + to_string(raw_value) + ". Use a non-negative integer."}
+	}
+
+	if type(raw_value) == "float" {
+		as_text := trim(to_string(raw_value))
+		if index_of(as_text, ".") >= 0 {
+			return {"ok": false, "value": default_value, "error": "Invalid " + setting_name + " value: " + as_text + ". Use a non-negative integer."}
+		}
+		if raw_value >= 0 {
+			return {"ok": true, "value": raw_value, "error": ""}
+		}
+		return {"ok": false, "value": default_value, "error": "Invalid " + setting_name + " value: " + as_text + ". Use a non-negative integer."}
+	}
+
+	return {"ok": false, "value": default_value, "error": "Invalid " + setting_name + " value type. Use a non-negative integer."}
+}
 func classify_error_exit_code(error_text, fallback_code) {
 	err := to_string(error_text)
 	if str_contains(err, "Invalid JSON") || str_contains(err, "Unexpected") || str_contains(err, "No meetings array") {
@@ -339,6 +382,12 @@ func main() {
 		fail_and_exit(dict_get_or(retry_jitter_result, "error", "Invalid retry jitter value"), EXIT_CONFIG)
 	}
 	config["retry_jitter_ms"] := dict_get_or(retry_jitter_result, "value", 25)
+
+	fathom_requests_per_second_result := parse_non_negative_int_setting(dict_get_or(config, "fathom_requests_per_second", 0), 0, "TOTALRECALL_FATHOM_REQUESTS_PER_SECOND")
+	if is_falseish(dict_get_or(fathom_requests_per_second_result, "ok", false)) {
+		fail_and_exit(dict_get_or(fathom_requests_per_second_result, "error", "Invalid requests per second value"), EXIT_CONFIG)
+	}
+	config["fathom_requests_per_second"] := dict_get_or(fathom_requests_per_second_result, "value", 0)
 
 	fathom_meetings_retry_result := parse_positive_int_setting(dict_get_or(config, "fathom_meetings_retry_max_attempts", config["retry_max_attempts"]), config["retry_max_attempts"], "TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS")
 	if is_falseish(dict_get_or(fathom_meetings_retry_result, "ok", false)) {
@@ -475,6 +524,7 @@ func main() {
 		println("Strata: " + config["strata_api_base_url"])
 		println("State: " + config["state_path"])
 		println("Retry: attempts=" + to_string(config["retry_max_attempts"]) + ", backoff_ms=" + to_string(config["retry_backoff_ms"]))
+		println("Fathom pacing: requests_per_second=" + to_string(config["fathom_requests_per_second"]))
 		if dry_run {
 			println("Mode: DRY RUN (no notes will be created)")
 		}
@@ -536,6 +586,7 @@ func main() {
 		"retry_max_attempts": config["retry_max_attempts"],
 		"retry_backoff_ms": config["retry_backoff_ms"],
 		"retry_jitter_ms": config["retry_jitter_ms"],
+		"fathom_requests_per_second": config["fathom_requests_per_second"],
 		"fathom_meetings_retry_max_attempts": config["fathom_meetings_retry_max_attempts"],
 		"fathom_transcript_retry_max_attempts": config["fathom_transcript_retry_max_attempts"],
 		"fathom_meetings_timeout_ms": config["fathom_meetings_timeout_ms"],

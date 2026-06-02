@@ -63,6 +63,7 @@ Legend:
 - [x] [P1] Add jitter to retry backoff to avoid synchronized retries in multi-run environments.
 	- Delivered configurable retry jitter with focused helper coverage and regression validation through the existing retry harnesses.
 - [ ] [P1] Add rate-limit aware pacing controls (requests/sec, concurrent transcript fetch workers).
+	- Partial: shared Fathom request pacing shipped with deterministic coverage in `tests/fathom_pacing_harness.py`; concurrent transcript workers remain deferred pending runtime-safe concurrency support.
 - [ ] [P1] Add secure secret handling guide + optional keychain integration for API tokens.
 - [ ] [P1] Add optional encrypted-at-rest state file mode for regulated environments.
 - [ ] [P1] Add audit log mode for compliance-sensitive installs.

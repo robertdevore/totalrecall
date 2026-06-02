@@ -14,6 +14,7 @@ FATHOM_API_BASE := "https://api.fathom.ai/external/v1"
 FATHOM_RETRY_MAX_ATTEMPTS := 3
 FATHOM_RETRY_BASE_DELAY_MS := 100
 FATHOM_MAX_PAGE_FETCHES := 100
+FATHOM_REQUESTS_PER_SECOND := 0
 FATHOM_MEETINGS_TIMEOUT_MS := 30000
 FATHOM_TRANSCRIPT_TIMEOUT_MS := 30000
 
@@ -46,7 +47,7 @@ func url_encode_component(raw_value) {
 	return out
 }
 
-func fathom_api_request(api_base_url, api_key, method, path, query_params, body, max_attempts, base_delay_ms, timeout_ms, jitter_ms) {
+func fathom_api_request(api_base_url, api_key, method, path, query_params, body, max_attempts, base_delay_ms, timeout_ms, jitter_ms, request_pacer) {
 	url := api_base_url + path
 
 	if type(query_params) == "dict" {
@@ -85,6 +86,7 @@ func fathom_api_request(api_base_url, api_key, method, path, query_params, body,
 
 	attempt_number := 1
 	while attempt_number <= max_attempts {
+		wait_for_fathom_request_slot(request_pacer)
 		result := http_request(url, request_opts)
 
 		match result {
@@ -159,6 +161,99 @@ func parse_positive_int_or_default(raw_value, default_value) {
 	return default_value
 }
 
+func parse_non_negative_int_or_default(raw_value, default_value) {
+	if type(raw_value) == "int" {
+		if raw_value >= 0 {
+			return raw_value
+		}
+		return default_value
+	}
+
+	if type(raw_value) == "string" {
+		trimmed := trim(raw_value)
+		if trimmed == "" {
+			return default_value
+		}
+		try {
+			parsed := parse_int(trimmed)
+			if parsed >= 0 {
+				return parsed
+			}
+		} except err {
+			return default_value
+		}
+	}
+
+	return default_value
+}
+
+export func build_fathom_request_pacer(options) {
+	requests_per_second := parse_non_negative_int_or_default(
+		dict_get_or(options, "fathom_requests_per_second", FATHOM_REQUESTS_PER_SECOND),
+		FATHOM_REQUESTS_PER_SECOND
+	)
+	if requests_per_second <= 0 {
+		return {
+			"enabled": false,
+			"requests_per_second": 0
+		}
+	}
+
+	min_interval_ms := 1000 / requests_per_second
+	if min_interval_ms < 1 {
+		min_interval_ms := 1
+	}
+	ticket_key := "totalrecall_fathom_pacer_" + to_string(time()) + "_ticket"
+	shared_set(ticket_key, 0)
+
+	return {
+		"enabled": true,
+		"requests_per_second": requests_per_second,
+		"min_interval_ms": min_interval_ms,
+		"started_at_ms": time(),
+		"ticket_key": ticket_key
+	}
+}
+
+func wait_for_fathom_request_slot(request_pacer) {
+	if type(request_pacer) != "dict" {
+		return
+	}
+	if is_falseish(dict_get_or(request_pacer, "enabled", false)) {
+		return
+	}
+
+	ticket_key := dict_get_or(request_pacer, "ticket_key", "")
+	if ticket_key == "" {
+		return
+	}
+	min_interval_ms := parse_non_negative_int_or_default(dict_get_or(request_pacer, "min_interval_ms", 0), 0)
+	if min_interval_ms <= 0 {
+		return
+	}
+
+	ticket_number := shared_add_int(ticket_key, 1)
+	slot_start_ms := dict_get_or(request_pacer, "started_at_ms", time()) + ((ticket_number - 1) * min_interval_ms)
+	now_ms := time()
+	if now_ms < slot_start_ms {
+		sleep(slot_start_ms - now_ms)
+	}
+}
+
+export func cleanup_fathom_request_pacer(request_pacer) {
+	if type(request_pacer) != "dict" {
+		return
+	}
+	if is_falseish(dict_get_or(request_pacer, "enabled", false)) {
+		return
+	}
+
+	ticket_key := dict_get_or(request_pacer, "ticket_key", "")
+	if ticket_key != "" {
+		shared_delete(ticket_key)
+	}
+}
+
 export func extract_meetings_page_data(data) {
 	if type(data) != "dict" {
 		return {"ok": false, "error": "Unexpected meetings response format", "meetings": [], "next_cursor": ""}
@@ -209,6 +304,7 @@ export func fetch_meetings(api_key, api_base_url, options) {
 		FATHOM_MEETINGS_TIMEOUT_MS
 	)
 	max_pages := parse_positive_int_or_default(dict_get_or(options, "fathom_max_page_fetches", FATHOM_MAX_PAGE_FETCHES), FATHOM_MAX_PAGE_FETCHES)
+	request_pacer := dict_get_or(options, "fathom_request_pacer", null)
 
 	all_meetings := []
 	cursor := ""
@@ -231,7 +327,7 @@ export func fetch_meetings(api_key, api_base_url, options) {
 			query_params["cursor"] := cursor
 		}
 
-		result := fathom_api_request(api_base_url, api_key, "GET", "/meetings", query_params, "", max_attempts, base_delay_ms, timeout_ms, jitter_ms)
+		result := fathom_api_request(api_base_url, api_key, "GET", "/meetings", query_params, "", max_attempts, base_delay_ms, timeout_ms, jitter_ms, request_pacer)
 		if is_falseish(dict_get_or(result, "ok", false)) {
 			return result
 		}
@@ -288,9 +384,10 @@ export func fetch_transcript(api_key, api_base_url, recording_id, options) {
 		dict_get_or(options, "fathom_transcript_timeout_ms", FATHOM_TRANSCRIPT_TIMEOUT_MS),
 		FATHOM_TRANSCRIPT_TIMEOUT_MS
 	)
+	request_pacer := dict_get_or(options, "fathom_request_pacer", null)
 
 	path := "/recordings/" + recording_id + "/transcript"
-	result := fathom_api_request(api_base_url, api_key, "GET", path, {}, "", max_attempts, base_delay_ms, timeout_ms, jitter_ms)
+	result := fathom_api_request(api_base_url, api_key, "GET", path, {}, "", max_attempts, base_delay_ms, timeout_ms, jitter_ms, request_pacer)
 	return result
 }
 
@@ -428,11 +525,14 @@ export func pull_meetings(api_key, options) {
 	include_action_items := dict_get_or(options, "include_action_items", false)
 	base_tags := dict_get_or(options, "tags", ["udc", "transcripts"])
 	api_base_url := dict_get_or(options, "fathom_api_base", FATHOM_API_BASE)
+	request_pacer := build_fathom_request_pacer(options)
+	options["fathom_request_pacer"] := request_pacer
 
 	# Step 1: Fetch meetings list
 	meetings_result := fetch_meetings(api_key, api_base_url, options)
 
 	if is_falseish(dict_get_or(meetings_result, "ok", false)) {
+		cleanup_fathom_request_pacer(request_pacer)
 		error_msg := dict_get_or(meetings_result, "error", "Unknown error fetching meetings")
 		return {
 			"ok": false,
@@ -448,6 +548,7 @@ export func pull_meetings(api_key, options) {
 	data := dict_get_or(meetings_result, "data", {})
 	meetings := dict_get_or(data, "meetings", [])
 	if type(meetings) != "array" {
+		cleanup_fathom_request_pacer(request_pacer)
 		return {
 			"ok": false,
 			"error": "No meetings array found in Fathom response",
@@ -475,10 +576,6 @@ export func pull_meetings(api_key, options) {
 		id := dict_get_or(meeting, "id", "")
 		title := dict_get_or(meeting, "title", "Untitled")
 
-		if verbose {
-			println("Fetching transcript for: " + title + " (" + id + ")")
-		}
-
 		# Step 2: Fetch transcript
 		transcript_data := null
 		has_transcript := false
@@ -492,6 +589,9 @@ export func pull_meetings(api_key, options) {
 
 		# Otherwise fetch via transcript endpoint
 		if is_falseish(has_transcript) {
+			if verbose {
+				println("Fetching transcript for: " + title + " (" + id + ")")
+			}
 			transcript_result := fetch_transcript(api_key, api_base_url, id, options)
 
 			if is_trueish(dict_get_or(transcript_result, "ok", false)) {
@@ -519,6 +619,8 @@ export func pull_meetings(api_key, options) {
 
 		mi := mi + 1
 	}
+
+	cleanup_fathom_request_pacer(request_pacer)
 
 	return {
 		"ok": true,

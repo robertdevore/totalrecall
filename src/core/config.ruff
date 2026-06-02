@@ -16,6 +16,7 @@ DEFAULT_FATHOM_API_BASE := "https://api.fathom.ai/external/v1"
 DEFAULT_RETRY_MAX_ATTEMPTS := 3
 DEFAULT_RETRY_BACKOFF_MS := 100
 DEFAULT_RETRY_JITTER_MS := 25
+DEFAULT_FATHOM_REQUESTS_PER_SECOND := 0
 DEFAULT_FATHOM_MEETINGS_TIMEOUT_MS := 30000
 DEFAULT_FATHOM_TRANSCRIPT_TIMEOUT_MS := 30000
 DEFAULT_STRATA_HEALTH_TIMEOUT_MS := 5000
@@ -98,6 +99,7 @@ export func load_config(config_path_override) {
 		"retry_max_attempts": DEFAULT_RETRY_MAX_ATTEMPTS,
 		"retry_backoff_ms": DEFAULT_RETRY_BACKOFF_MS,
 		"retry_jitter_ms": DEFAULT_RETRY_JITTER_MS,
+		"fathom_requests_per_second": DEFAULT_FATHOM_REQUESTS_PER_SECOND,
 		"fathom_meetings_retry_max_attempts": "",
 		"fathom_transcript_retry_max_attempts": "",
 		"strata_health_retry_max_attempts": "",
@@ -145,6 +147,9 @@ export func load_config(config_path_override) {
 	}
 	if is_trueish(has_key(file_config, "TOTALRECALL_RETRY_JITTER_MS")) {
 		config["retry_jitter_ms"] := trim(to_string(file_config["TOTALRECALL_RETRY_JITTER_MS"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_FATHOM_REQUESTS_PER_SECOND")) {
+		config["fathom_requests_per_second"] := trim(to_string(file_config["TOTALRECALL_FATHOM_REQUESTS_PER_SECOND"]))
 	}
 	if is_trueish(has_key(file_config, "TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS")) {
 		config["fathom_meetings_retry_max_attempts"] := trim(to_string(file_config["TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS"]))
@@ -206,6 +211,10 @@ export func load_config(config_path_override) {
 	env_retry_jitter_ms := trim(env("TOTALRECALL_RETRY_JITTER_MS"))
 	if env_retry_jitter_ms != "" {
 		config["retry_jitter_ms"] := env_retry_jitter_ms
+	}
+	env_fathom_requests_per_second := trim(env("TOTALRECALL_FATHOM_REQUESTS_PER_SECOND"))
+	if env_fathom_requests_per_second != "" {
+		config["fathom_requests_per_second"] := env_fathom_requests_per_second
 	}
 	env_fathom_meetings_retry := trim(env("TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS"))
 	if env_fathom_meetings_retry != "" {

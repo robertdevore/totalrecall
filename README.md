@@ -115,6 +115,7 @@ TotalRecall automatically retries transient HTTP failures when talking to Fathom
 - Backoff strategy: exponential from `100ms` up to `2s` max per retry
 - Jitter: up to `25ms` added per retry by default to de-synchronize concurrent runs
 - Attempts: up to `3` total attempts per request
+- Optional Fathom pacing: global requests-per-second cap across meeting and transcript requests
 - Tunable via `TOTALRECALL_RETRY_MAX_ATTEMPTS`, `TOTALRECALL_RETRY_BACKOFF_MS`, and `TOTALRECALL_RETRY_JITTER_MS`
 
 Endpoint-specific overrides are also available when you need tighter control over individual operations:
@@ -125,6 +126,7 @@ Endpoint-specific overrides are also available when you need tighter control ove
 - `TOTALRECALL_STRATA_NOTE_RETRY_MAX_ATTEMPTS`
 - `TOTALRECALL_FATHOM_MEETINGS_TIMEOUT_MS`
 - `TOTALRECALL_FATHOM_TRANSCRIPT_TIMEOUT_MS`
+- `TOTALRECALL_FATHOM_REQUESTS_PER_SECOND`
 - `TOTALRECALL_STRATA_HEALTH_TIMEOUT_MS`
 - `TOTALRECALL_STRATA_NOTE_TIMEOUT_MS`
 
@@ -179,6 +181,7 @@ Configuration is resolved in this order (later overrides earlier):
 | `TOTALRECALL_RETRY_MAX_ATTEMPTS` | Retries per request (Fathom + Strata) | `3` |
 | `TOTALRECALL_RETRY_BACKOFF_MS` | Base retry backoff in milliseconds | `100` |
 | `TOTALRECALL_RETRY_JITTER_MS` | Additional retry jitter window in milliseconds | `25` |
+| `TOTALRECALL_FATHOM_REQUESTS_PER_SECOND` | Global Fathom request pacing cap (`0` disables pacing) | `0` |
 | `TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS` | Retry cap for Fathom meetings list requests | `3` |
 | `TOTALRECALL_FATHOM_TRANSCRIPT_RETRY_MAX_ATTEMPTS` | Retry cap for Fathom transcript requests | `3` |
 | `TOTALRECALL_STRATA_HEALTH_RETRY_MAX_ATTEMPTS` | Retry cap for Strata health checks | `3` |
@@ -199,6 +202,7 @@ STRATA_API_BASE_URL=http://127.0.0.1:3939
 # TOTALRECALL_RETRY_MAX_ATTEMPTS=3
 # TOTALRECALL_RETRY_BACKOFF_MS=100
 # TOTALRECALL_RETRY_JITTER_MS=25
+# TOTALRECALL_FATHOM_REQUESTS_PER_SECOND=0
 # TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS=3
 # TOTALRECALL_FATHOM_TRANSCRIPT_RETRY_MAX_ATTEMPTS=3
 # TOTALRECALL_STRATA_HEALTH_RETRY_MAX_ATTEMPTS=3

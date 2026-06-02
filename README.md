@@ -102,6 +102,7 @@ totalrecall fathom pull [options]
 | `--include-action-items` | Include action items in the note body |
 | `--tag TAG` | Add an extra tag (repeatable; `udc` and `transcripts` are always added) |
 | `--log-format FORMAT` | Logging format: `text` (default) or `json` |
+| `--report-json PATH` | Write a machine-readable run report JSON artifact |
 | `--config PATH` | Path to config file (default: `.totalrecall.local`) |
 | `--help, -h` | Show help message |
 
@@ -136,6 +137,15 @@ Each event includes:
 - `source_id` (empty for run-level events)
 - `step`
 - `duration_ms`
+
+### Run Report Artifact
+
+Use `--report-json PATH` to persist a machine-readable run report that includes:
+
+- run metadata (`run_id`, `status`, `dry_run`, `duration_ms`)
+- aggregate counters (`fetched_artifacts`, `imported`, `updated_in_place`, `skipped_duplicates`, `missing_transcripts`, `failed`)
+- dry-run planning buckets (`would_import`, `would_update_in_place`, `would_skip_duplicates`, `would_skip_no_transcript`)
+- per-item errors (`source_id`, `title`, `error`) when failures occur
 
 ## Configuration
 
@@ -272,6 +282,7 @@ python3 tests/idempotency_contract_harness.py
 python3 tests/resume_partial_failure_harness.py
 python3 tests/exit_codes_harness.py
 python3 tests/retry_failure_budget_harness.py
+python3 tests/report_json_harness.py
 
 # Run full local end-to-end retry smoke (mock Fathom + mock Strata)
 ./scripts/smoke_retry_e2e.sh

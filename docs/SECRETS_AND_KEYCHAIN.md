@@ -2,15 +2,22 @@
 
 TotalRecall supports three secret-loading modes:
 
-1. Environment variables for ephemeral shells and CI.
-2. A local `.totalrecall.local` file for developer-only installs.
-3. Optional macOS Keychain lookup for long-lived workstation setups.
+1. Environment variables for ephemeral shells and CI
+2. A local `.totalrecall.local` file for developer-managed installs
+3. Optional macOS Keychain lookup for long-lived workstation setups
 
 ## Recommended Order
 
 1. Prefer `TOTALRECALL_USE_KEYCHAIN=1` on macOS workstations.
 2. Fall back to environment variables in CI or short-lived shells.
-3. Use `.totalrecall.local` only when you can keep it git-ignored and permission-restricted (`chmod 600`).
+3. Use `.totalrecall.local` only when it remains git-ignored and permission-restricted.
+
+## Minimum Safe Local Setup
+
+```bash
+cp .totalrecall.local.example .totalrecall.local
+chmod 600 .totalrecall.local
+```
 
 ## Supported Keychain Entries
 
@@ -42,9 +49,16 @@ TOTALRECALL_STATE_ENCRYPT=1
 TOTALRECALL_AUDIT_LOG_PATH=~/Library/Logs/totalrecall/audit.jsonl
 ```
 
-## Config Validation
+## Validation
 
-Run `totalrecall config validate` or `totalrecall doctor` after any secret-handling change. Both commands verify:
+Run one of the following after changing secret handling:
+
+```bash
+./scripts/totalrecall config validate
+./scripts/totalrecall doctor --output json
+```
+
+Both commands verify:
 
 - secret resolution
 - config-file permissions

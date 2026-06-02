@@ -1,5 +1,7 @@
 # Backward Compatibility Policy
 
+This policy sets the bar for changes that can affect automation, stored state, or downstream integrations.
+
 ## CLI
 
 - Existing commands remain supported for at least one minor release after deprecation.
@@ -20,3 +22,8 @@
 ## Destination Contracts
 
 - Strata response parsers should remain tolerant of additive response fields and envelope variants.
+
+## Release Expectations
+
+- Any intentional break in CLI behavior, config handling, state schema, or destination parsing must be documented before release.
+- Changes that require user action should be called out in both the README and the release checklist.

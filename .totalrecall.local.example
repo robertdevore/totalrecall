@@ -1,6 +1,9 @@
 # TotalRecall local configuration
 # Copy this file to .totalrecall.local and fill in your values.
 # The .totalrecall.local file is git-ignored and never committed.
+# Recommended:
+#   chmod 600 .totalrecall.local
+#   ./scripts/totalrecall config validate
 
 # Fathom API key (required for fathom provider)
 # Get yours at: https://app.fathom.video/settings/account/integrations
@@ -41,6 +44,7 @@ STRATA_API_BASE_URL=http://127.0.0.1:3939
 # TOTALRECALL_STATE_ENCRYPT=1
 # TOTALRECALL_STATE_ENCRYPTION_KEY=32-byte-or-longer-secret
 # TOTALRECALL_AUDIT_LOG_PATH=~/Library/Logs/totalrecall/audit.jsonl
+# TOTALRECALL_USE_KEYCHAIN=1 and TOTALRECALL_STATE_ENCRYPT=1 are the recommended workstation defaults
 
 # Optional: network retry tuning
 # TOTALRECALL_RETRY_MAX_ATTEMPTS=3

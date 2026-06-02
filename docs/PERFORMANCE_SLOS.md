@@ -1,6 +1,6 @@
 # Performance SLOs
 
-These budgets are enforced by CI-facing harnesses and may be tightened over time.
+These budgets define the current performance floor for release-ready behavior. They are enforced by CI-facing harnesses and may be tightened over time.
 
 ## Current Budgets
 
@@ -13,3 +13,8 @@ These budgets are enforced by CI-facing harnesses and may be tightened over time
 - `tests/soak_harness.py` enforces latency and RSS ceilings.
 - `tests/chaos_profile_harness.py` enforces retry-chaos and early-stop behavior.
 - `scripts/quality_gate.sh` runs both as part of CI.
+
+## Interpretation
+
+- These are safety budgets, not benchmarks for every workstation profile.
+- A change that materially increases runtime or memory pressure should update this document and the harnesses together.

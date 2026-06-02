@@ -1,24 +1,40 @@
 # TotalRecall
 
-> Local-first ingestion for turning meetings, chat logs, Slack threads, and GitHub activity into durable local knowledge.
+> Local-first ingestion for turning meetings, transcripts, chat logs, Slack threads, and GitHub activity into durable local knowledge.
 
 TotalRecall pulls artifacts from work systems, normalizes them into a stable internal model, and writes them into local destinations such as [Strata](https://github.com/strata), a markdown folder, or a local JSON index.
 
-It is designed for teams that want reliable, automatable imports without sending context to a hosted service.
+It is built for teams that want a reliable, automatable ingestion pipeline without handing their working context to a hosted service.
 
 ## Why TotalRecall
 
-Most teams have valuable context trapped in tools that are hard to search, hard to preserve, and difficult to reuse safely with local AI workflows.
+Most teams have valuable context trapped in systems that are hard to search, hard to preserve, and awkward to reuse safely with local AI workflows.
 
-TotalRecall is built to solve that with a few strong constraints:
+TotalRecall is designed around a few strong constraints:
 
 - Local-first: transcript and conversation content stays on your machine.
 - Deterministic: repeat runs do not create duplicate imports.
 - Operable: structured logs, machine-readable reports, health checks, and strict exit codes.
-- Extensible: provider -> artifact -> destination pipeline with pluggable backends.
+- Extensible: provider -> artifact -> destination architecture with pluggable backends.
 - Production-minded: retries, pacing, checkpointed state, release gates, and compatibility docs.
 
-## Current Scope
+## Highlights
+
+- Fathom, chat export, Slack, and GitHub activity providers
+- Strata, markdown-folder, and local-index destinations
+- `--dry-run`, `--plan`, `--output json`, and `--report-json`
+- encrypted sync state, audit logging, and keychain-backed secrets
+- heuristic dedup, destination reconciliation, and `--force` update-or-recreate behavior
+- bounded Fathom transcript worker pools and rate pacing controls
+
+## Runtime Requirements
+
+- macOS or Linux
+- Bash for the `./scripts/totalrecall` wrapper
+- a local Ruff runtime available through `RUFF_BIN` or the default project runtime path
+- Strata running locally when the destination is `strata`
+
+## Supported Surfaces
 
 ### Providers
 
@@ -33,28 +49,48 @@ TotalRecall is built to solve that with a few strong constraints:
 - Local markdown folder
 - Local JSON index
 
-## Quick Start
+## Getting Started
 
-### 1. Prerequisites
+### Fast path: Fathom -> Strata
 
-- [Ruff](https://github.com/rufflang/ruff)
-- Strata running locally if you plan to write to Strata
-- A Fathom API key if you plan to import from Fathom
-
-### 2. Configure
+1. Copy the local config template.
 
 ```bash
 cp .totalrecall.local.example .totalrecall.local
 ```
 
-Set the minimum config you need:
+2. Set the minimum required config.
 
 ```ini
 FATHOM_API_KEY=your-fathom-api-key
 STRATA_API_BASE_URL=http://127.0.0.1:3939
 ```
 
-If you are importing from local files instead of Fathom, point TotalRecall at those exports instead:
+3. Validate the workstation and destination.
+
+```bash
+./scripts/totalrecall config validate
+```
+
+4. Preview the next import run.
+
+```bash
+./scripts/totalrecall fathom pull --dry-run --limit 5 --verbose
+```
+
+5. Import for real.
+
+```bash
+./scripts/totalrecall fathom pull --limit 5
+```
+
+6. Run it again to confirm duplicate protection.
+
+```bash
+./scripts/totalrecall fathom pull --limit 5
+```
+
+### Alternative: local exports -> filesystem
 
 ```ini
 TOTALRECALL_PROVIDER=chat-export
@@ -63,17 +99,12 @@ TOTALRECALL_DESTINATION=markdown-folder
 TOTALRECALL_MARKDOWN_OUTPUT_DIR=/path/to/output-notes
 ```
 
-### 3. Preview a run
-
 ```bash
-./scripts/totalrecall fathom pull --dry-run --limit 5
+./scripts/totalrecall chat-export import --dry-run
+./scripts/totalrecall chat-export import
 ```
 
-### 4. Import for real
-
-```bash
-./scripts/totalrecall fathom pull --limit 5
-```
+For a more detailed setup guide, see [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md).
 
 ## Common Workflows
 
@@ -81,6 +112,12 @@ TOTALRECALL_MARKDOWN_OUTPUT_DIR=/path/to/output-notes
 
 ```bash
 ./scripts/totalrecall fathom pull --since 2026-05-01 --limit 20
+```
+
+### Repair or refresh previously imported Fathom notes
+
+```bash
+./scripts/totalrecall fathom pull --since 2026-01-01 --limit 25 --force
 ```
 
 ### Export chat logs to a markdown folder
@@ -102,11 +139,7 @@ TOTALRECALL_MARKDOWN_OUTPUT_DIR=/path/to/output-notes
 ./scripts/totalrecall doctor --output json
 ```
 
-## Developer Experience
-
-TotalRecall ships with a CLI surface that is designed for both interactive use and automation.
-
-### Core commands
+## Core CLI Surface
 
 ```text
 totalrecall fathom pull
@@ -119,19 +152,50 @@ totalrecall state inspect
 totalrecall state prune
 ```
 
-### Important runtime features
+Run `./scripts/totalrecall --help` for the full command and flag surface.
 
-- `--dry-run` and `--plan` for safe previews
-- `--output json` and `--report-json` for machine consumption
-- `--max-failures` for bounded large runs
-- `--log-format json` for structured logs
-- encrypted sync state, audit logging, and keychain-backed secrets
-- destination health preflight and actionable diagnostics
-- heuristic dedup, filtering, reconciliation, and update-in-place syncs
+## Configuration At A Glance
 
-Run `./scripts/totalrecall --help` for the full command surface.
+### Required or commonly used
 
-## How It Works
+| Setting | Purpose |
+| --- | --- |
+| `FATHOM_API_KEY` | Fathom API access for the `fathom` provider |
+| `STRATA_API_BASE_URL` | Strata destination endpoint |
+| `TOTALRECALL_PROVIDER` | Default provider backend |
+| `TOTALRECALL_DESTINATION` | Default destination backend |
+| `TOTALRECALL_CHAT_EXPORT_PATH` | Local chat export source |
+| `TOTALRECALL_SLACK_EXPORT_PATH` | Local Slack export source |
+| `TOTALRECALL_GITHUB_ACTIVITY_PATH` | Local GitHub activity export source |
+| `TOTALRECALL_MARKDOWN_OUTPUT_DIR` | Filesystem markdown destination |
+| `TOTALRECALL_LOCAL_INDEX_DIR` | Filesystem JSON index destination |
+
+### Security and compliance
+
+| Setting | Purpose |
+| --- | --- |
+| `TOTALRECALL_USE_KEYCHAIN` | Resolve secrets from macOS Keychain |
+| `TOTALRECALL_STATE_ENCRYPT` | Encrypt sync state at rest |
+| `TOTALRECALL_AUDIT_LOG_PATH` | Enable append-only JSONL audit logging |
+| `STRATA_API_TOKEN` | Optional Strata auth token |
+
+### Runtime controls
+
+| Setting | Purpose |
+| --- | --- |
+| `TOTALRECALL_LOG_FORMAT` | `text` or `json` structured logs |
+| `TOTALRECALL_RETRY_MAX_ATTEMPTS` | Global retry budget |
+| `TOTALRECALL_RETRY_BACKOFF_MS` | Retry base delay |
+| `TOTALRECALL_RETRY_JITTER_MS` | Retry jitter window |
+| `TOTALRECALL_FATHOM_REQUESTS_PER_SECOND` | Fathom pacing cap |
+| `TOTALRECALL_FATHOM_TRANSCRIPT_WORKERS` | Bounded transcript worker count |
+| `TOTALRECALL_MAPPING_TEMPLATE` | Title mapping profile |
+| `TOTALRECALL_TAG_PROFILE` | Tagging profile |
+| `TOTALRECALL_RECONCILE_DESTINATIONS` | Rebuild mappings from destination artifacts when possible |
+
+The full config template lives in [`.totalrecall.local.example`](.totalrecall.local.example).
+
+## Operational Model
 
 TotalRecall uses a provider -> artifact -> destination pipeline:
 
@@ -143,42 +207,56 @@ TotalRecall uses a provider -> artifact -> destination pipeline:
 
 That architecture makes it straightforward to add new providers and destinations without rewriting the core runtime.
 
-## Reliability And Operations
+```mermaid
+flowchart LR
+    A["Provider\nFathom / Slack / Chat Export / GitHub"] --> B["Normalized Artifact"]
+    B --> C["Import Policy\nfilter / map / tag / dedup / reconcile"]
+    C --> D["Destination\nStrata / Markdown Folder / Local Index"]
+    D --> E["Sync State\ncheckpoint / idempotency / resume"]
+```
 
-TotalRecall includes the operational controls you would expect from a serious local automation tool:
+## Who It Is For
+
+- teams building a local knowledge base from meetings and conversations
+- developers who want deterministic ingest into local AI tooling or note systems
+- operators who need machine-readable diagnostics, reproducible runs, and strict failure semantics
+
+## Not A Fit If
+
+- you want a hosted SaaS sync service with zero local runtime
+- you need every provider on the market before adopting the tool
+- you do not want local state, local config, or local destination ownership
+
+## Reliability And Security
+
+TotalRecall includes the controls you would expect from a serious local automation tool:
 
 - atomic, lock-protected sync-state writes
 - resumable checkpoints after partial failures
 - retry budgets with backoff and jitter
 - Fathom pacing and bounded transcript worker pools
-- strict exit codes by failure class
 - structured logs and JSON run reports
-- compatibility, release, and test strategy documentation
+- strict exit codes by failure class
+- keychain-backed secrets, encrypted state, and audit logging
+- destination health checks and actionable diagnostics
 
-## Security And Privacy
-
-- No hosted TotalRecall service
-- No telemetry or analytics
-- No AI API dependency in the ingestion path
-- Secrets can come from env vars, a local config file, or macOS Keychain
-- Sync state can be encrypted at rest
-- Audit logging is available for compliance-sensitive installs
-
-## Documentation
+## Documentation Map
 
 ### Start here
 
+- [Getting Started](docs/GETTING_STARTED.md)
 - [`.totalrecall.local.example`](.totalrecall.local.example)
-- [`docs/SECRETS_AND_KEYCHAIN.md`](docs/SECRETS_AND_KEYCHAIN.md)
-- [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md)
+- [Secrets And Keychain](docs/SECRETS_AND_KEYCHAIN.md)
+- [Operations Guide](docs/OPERATIONS.md)
 
-### Engineering and operations
+### Engineering and release
 
-- [`docs/TEST_STRATEGY.md`](docs/TEST_STRATEGY.md)
-- [`docs/PERFORMANCE_SLOS.md`](docs/PERFORMANCE_SLOS.md)
-- [`docs/COMPATIBILITY_MATRIX.md`](docs/COMPATIBILITY_MATRIX.md)
-- [`docs/BACKWARD_COMPATIBILITY.md`](docs/BACKWARD_COMPATIBILITY.md)
-- [`docs/adr/ADR-0001-local-first-ingestion.md`](docs/adr/ADR-0001-local-first-ingestion.md)
+- [Release Checklist](docs/RELEASE_CHECKLIST.md)
+- [Test Strategy](docs/TEST_STRATEGY.md)
+- [Performance SLOs](docs/PERFORMANCE_SLOS.md)
+- [Compatibility Matrix](docs/COMPATIBILITY_MATRIX.md)
+- [Backward Compatibility Policy](docs/BACKWARD_COMPATIBILITY.md)
+- [ADR-0001: Local-first ingestion](docs/adr/ADR-0001-local-first-ingestion.md)
 
 ## Development
 

@@ -257,6 +257,7 @@ python3 tests/retry_integration_harness.py
 python3 tests/idempotency_contract_harness.py
 python3 tests/resume_partial_failure_harness.py
 python3 tests/exit_codes_harness.py
+python3 tests/retry_failure_budget_harness.py
 
 # Run full local end-to-end retry smoke (mock Fathom + mock Strata)
 ./scripts/smoke_retry_e2e.sh

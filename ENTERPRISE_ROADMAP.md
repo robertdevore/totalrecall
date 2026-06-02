@@ -47,7 +47,8 @@ Legend:
 - [x] [P0] Add deterministic idempotency contract tests:
 	- Same source input should not duplicate writes across repeated runs.
 	- Delivered repeat-run duplicate-prevention contract validation in `tests/idempotency_contract_harness.py`.
-- [ ] [P0] Add failure budget tests for network retry behavior (timeouts, connection refused, 429/5xx).
+- [x] [P0] Add failure budget tests for network retry behavior (timeouts, connection refused, 429/5xx).
+	- Delivered retry-cap assertions for persistent 429/5xx responses plus connection-refused failure-path coverage in `tests/retry_failure_budget_harness.py`.
 - [ ] [P0] Align README known-limitations section with current implementation status each release.
 
 ## P1: Operability, Security, and Enterprise Controls

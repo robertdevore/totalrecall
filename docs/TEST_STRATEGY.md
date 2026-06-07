@@ -1,6 +1,6 @@
 # Test Strategy
 
-TotalRecall uses a layered validation strategy so behavior is covered at the helper, CLI, and release-gate levels.
+TotalRecall uses a layered validation strategy so behavior is covered at the helper, CLI, and quality-gate levels.
 
 ## Test Layers
 
@@ -20,7 +20,7 @@ Ruff's native test runner does not currently emit line or branch coverage for Ru
 
 The thresholds are enforced by `scripts/check_python_harness_coverage.sh` and consumed by `scripts/quality_gate.sh`.
 
-## Release-Oriented Validation Path
+## Operational Validation Path
 
 ```bash
 ruff test

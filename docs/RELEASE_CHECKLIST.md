@@ -1,6 +1,6 @@
 # Release Checklist
 
-Use this checklist before tagging a release or presenting the repo as release-ready.
+Use this checklist before tagging a release or presenting the repo as ready to ship.
 
 ## Validation
 
@@ -17,6 +17,8 @@ scripts/quality_gate.sh
 ./scripts/totalrecall config validate
 ./scripts/totalrecall doctor --output json
 ```
+
+This checklist helps confirm shipping readiness; it does not certify perfection or external-service readiness.
 
 ## Documentation
 

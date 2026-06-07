@@ -1,10 +1,10 @@
 # TotalRecall
 
-> Local-first ingestion for turning meetings, transcripts, chat logs, Slack threads, and GitHub activity into durable local knowledge.
+> Local-first recall and ingestion showcase for turning meetings, transcripts, chat logs, Slack threads, and GitHub activity into durable local knowledge.
 
 TotalRecall pulls artifacts from work systems, normalizes them into a stable internal model, and writes them into local destinations such as [Strata](https://github.com/strata), a markdown folder, or a local JSON index.
 
-It is built for teams that want a reliable, automatable ingestion pipeline without handing their working context to a hosted service.
+It is built for teams that want a reliable, automatable ingestion pipeline without handing their working context to a hosted service unless they explicitly opt into a live provider path.
 
 ## Why TotalRecall
 
@@ -22,6 +22,7 @@ TotalRecall is designed around a few strong constraints:
 
 - Fathom, chat export, Slack, and GitHub activity providers
 - Strata, markdown-folder, and local-index destinations
+- Live provider paths are optional and explicit; local export sources remain first-class.
 - `--dry-run`, `--plan`, `--output json`, and `--report-json`
 - encrypted sync state, audit logging, and keychain-backed secrets
 - heuristic dedup, destination reconciliation, and `--force` update-or-recreate behavior
@@ -33,6 +34,7 @@ TotalRecall is designed around a few strong constraints:
 - Bash for the `./scripts/totalrecall` wrapper
 - a local Ruff runtime available through `RUFF_BIN` or the default project runtime path
 - Strata running locally when the destination is `strata`
+- A Fathom API key only if you plan to use the live `fathom` provider path
 
 ## Supported Surfaces
 
@@ -126,7 +128,7 @@ For a more detailed setup guide, see [`docs/GETTING_STARTED.md`](docs/GETTING_ST
 ./scripts/totalrecall chat-export import --destination markdown-folder
 ```
 
-### Index Slack threads locally for search or downstream tooling
+### Index Slack threads locally for downstream tooling
 
 ```bash
 ./scripts/totalrecall slack import --destination local-index
@@ -153,6 +155,8 @@ totalrecall state prune
 ```
 
 Run `./scripts/totalrecall --help` for the full command and flag surface.
+
+`./scripts/totalrecall --version` falls back to the help text and exits `1`.
 
 ## Configuration At A Glance
 
@@ -229,7 +233,7 @@ flowchart LR
 
 ## Reliability And Security
 
-TotalRecall includes the controls you would expect from a serious local automation tool:
+TotalRecall includes the controls you would expect from a bounded local automation tool:
 
 - atomic, lock-protected sync-state writes
 - resumable checkpoints after partial failures
@@ -276,12 +280,12 @@ The quality gate runs Ruff tests, Python harness coverage enforcement, determini
 
 ## Project Status
 
-TotalRecall currently implements the enterprise roadmap captured in [`ENTERPRISE_ROADMAP.md`](ENTERPRISE_ROADMAP.md), including operability, QA, CLI, architecture, and governance work needed for a production-oriented local ingestion tool.
+TotalRecall currently implements the roadmap captured in [`TotalRecall Roadmap`](ENTERPRISE_ROADMAP.md), including the operability, QA, CLI, architecture, and governance work that support the verified local-first showcase surface.
 
-That does not mean "finished forever". It means the current repo has:
+That does not mean "finished forever" or "production-certified". It means the current repo has:
 
 - a stable multi-provider and multi-destination architecture
-- production-minded validation and release gates
+- operational validation and release-gate checks
 - explicit compatibility, security, and operational documentation
 - deterministic import behavior backed by automated tests
 

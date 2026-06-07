@@ -1,6 +1,6 @@
 # Getting Started
 
-This guide covers the two most common production-style setups:
+This guide covers the two most common local setups:
 
 - Fathom -> Strata
 - local export files -> filesystem destinations
@@ -10,7 +10,7 @@ This guide covers the two most common production-style setups:
 - Ruff available locally
 - a checked-out copy of this repository
 - Strata running locally if you plan to write to the `strata` destination
-- a Fathom API key if you plan to use the `fathom` provider
+- a Fathom API key if you plan to use the live `fathom` provider path
 
 ## Path 1: Fathom -> Strata
 
@@ -95,6 +95,11 @@ TOTALRECALL_LOCAL_INDEX_DIR=/path/to/output-index
 ./scripts/totalrecall slack import --dry-run
 ./scripts/totalrecall slack import
 ```
+
+## Command Notes
+
+- `./scripts/totalrecall --help` prints usage text.
+- `./scripts/totalrecall --version` falls back to the same help text and exits `1`.
 
 ## Troubleshooting
 

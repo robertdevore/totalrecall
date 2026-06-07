@@ -1,6 +1,6 @@
 # Performance SLOs
 
-These budgets define the current performance floor for release-ready behavior. They are enforced by CI-facing harnesses and may be tightened over time.
+These budgets define the current performance floor for the validated behavior. They are enforced by CI-facing harnesses and may be tightened over time.
 
 ## Current Budgets
 

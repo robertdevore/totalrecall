@@ -1,8 +1,8 @@
-# TotalRecall Enterprise-Grade Roadmap
+# TotalRecall Roadmap
 
 ## Purpose
 
-This document consolidates all known and recommended future work required to take TotalRecall from a strong v1 into enterprise-grade quality.
+This document consolidates known and recommended future work that would take TotalRecall beyond the verified local-first showcase surface.
 
 ## Existing Future-Work Signals Already In Repo
 
@@ -10,19 +10,16 @@ These are explicitly called out today:
 
 - Future providers (Slack, ChatGPT, Claude, GitHub, Gmail, Google Docs, Linear/Jira, Cursor/Codex)
 - Future destinations (local markdown folder, local database/index)
-- Known limitations in v1:
-	- No real ISO timestamp in sync state
-	- `--force` creates new notes instead of updating existing notes
-	- No pagination for large meeting histories
-	- Transcript fetch may vary across Fathom API versions
-	- Strata must be running for imports
-- Manual QA checklist exists, but no formal release gate checklist yet
+- Remaining expansion areas include broader provider coverage and additional destination options.
+- Current implementation already covers real ISO timestamps, update-in-place `--force` behavior, pagination, and the verified Fathom response shapes from Phase 8.
+- Strata still must be running when the destination is `strata`.
+- Manual QA and release-checklist docs exist; future work should keep them aligned with implementation.
 
 ## Priority Plan
 
 Legend:
 
-- `[P0]` critical for enterprise readiness baseline
+- `[P0]` critical baseline correctness and safety
 - `[P1]` high value hardening and operability
 - `[P2]` major product/functionality expansion
 - `[P3]` strategic scale and ecosystem investments
@@ -52,7 +49,7 @@ Legend:
 - [x] [P0] Align README known-limitations section with current implementation status each release.
 	- Removed stale limitations resolved by P0 work and documented new contracts (pagination, upsert, state locking, schema migration, exit codes, resume checkpoints, and retry budget tests).
 
-## P1: Operability, Security, and Enterprise Controls
+## P1: Operability, Security, and Controls
 
 - [x] [P1] Add structured logging mode (`--log-format json`) with run_id, source_id, step, duration_ms.
 	- Delivered structured JSON log events plus deterministic validation in `tests/structured_logging_harness.py`.
@@ -147,7 +144,7 @@ Legend:
 - [x] [P2] Add run summary artifact with per-item error categorization.
 	- Extended `--report-json` and stdout JSON payloads to include per-item failure categories and stop-reason metadata.
 
-## P3: Enterprise Platform and Governance
+## P3: Platform and Governance
 
 - [x] [P3] Add signed release artifacts and supply-chain provenance metadata.
 	- Delivered source-artifact checksuming and GitHub provenance attestations in `.github/workflows/release.yml`.
@@ -166,7 +163,7 @@ Legend:
 
 ## Suggested Milestones
 
-### Milestone A: Enterprise Baseline (P0)
+### Milestone A: Baseline (P0)
 
 - Idempotent upsert semantics
 - Pagination support
@@ -174,7 +171,7 @@ Legend:
 - Real timestamps
 - Strong exit-code contract
 
-### Milestone B: Production Operability (P1)
+### Milestone B: Operational Maturity (P1)
 
 - Structured logs + machine-readable reports
 - CI release gates and coverage policy
@@ -192,7 +189,7 @@ Legend:
 
 - Governance, release engineering, compatibility guarantees, and SLO-backed quality management
 
-## Definition Of Enterprise-Grade Done
+## Definition Of Roadmap Done
 
 - [x] Deterministic, idempotent import behavior at scale
 - [x] Full automated validation gate before release

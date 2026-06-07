@@ -2,6 +2,8 @@
 
 This guide is the operator-facing companion to the README. It focuses on the runtime controls, safety features, and commands most useful for repeatable local automation.
 
+`./scripts/totalrecall --help` prints usage text, and `./scripts/totalrecall --version` falls back to the help text and exits `1`.
+
 ## Core Commands
 
 ```text
@@ -156,7 +158,7 @@ TOTALRECALL_RECONCILE_DESTINATIONS=1
 
 ## Quality Gate
 
-The local release-oriented validation path is:
+The local validation path is:
 
 ```bash
 scripts/quality_gate.sh

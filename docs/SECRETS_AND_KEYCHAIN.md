@@ -65,3 +65,5 @@ Both commands verify:
 - encrypted-state readiness
 - audit-log path writability
 - destination reachability
+
+Structured output masks secret values where appropriate, but that masking is only a display safeguard — it is not a guarantee of perfect secrecy in every possible context.

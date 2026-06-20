@@ -9,12 +9,12 @@ Legend:
 - `[P0]` release-blocking correctness, security, or data-loss risk
 - `[P1]` enterprise hardening and operability
 - `[P2]` functionality expansion that improves broad usefulness
-- `[P3]` ecosystem polish and showcase value for Ruff
+- `[P3]` ecosystem polish and showcase value for Kujo
 
 ## P0: Release-Readiness Checks
 
 - [ ] [P0] Add install-layout smoke tests for source distributions and cloned checkouts.
-	- Acceptance: the wrapper, `RUFF_BIN` override, `src/main.ruff`, docs examples, and fixture paths work from a fresh clone and from a packaged artifact.
+	- Acceptance: the wrapper, `KUJO_BIN` override, `src/main.kujo`, docs examples, and fixture paths work from a fresh clone and from a packaged artifact.
 - [ ] [P0] Add destination path confinement tests for all filesystem write paths.
 	- Acceptance: malicious existing note IDs, output paths, and generated filenames cannot escape the configured destination directory.
 - [ ] [P0] Add an explicit sensitive-output redaction pass for errors and reports.
@@ -22,7 +22,7 @@ Legend:
 
 ## P1: Security and Compliance Hardening
 
-- [ ] [P1] Replace shell-based path checks in CLI diagnostics with native path helpers when the Ruff runtime exposes them.
+- [ ] [P1] Replace shell-based path checks in CLI diagnostics with native path helpers when the Kujo runtime exposes them.
 	- Acceptance: config validation no longer shells out for `dirname`, `test -w`, or permission probing where native APIs exist.
 - [ ] [P1] Add optional config-file schema diagnostics with unknown-key warnings.
 	- Acceptance: misspelled `TOTALRECALL_*` settings surface as warnings in `config validate` and `doctor`.
@@ -42,7 +42,7 @@ Legend:
 
 ## P2: Functionality Expansion
 
-- [ ] [P2] Add first-class provider SDK documentation for third-party Ruff providers.
+- [ ] [P2] Add first-class provider SDK documentation for third-party Kujo providers.
 	- Acceptance: a new provider can be built from a documented contract and fixture test template.
 - [ ] [P2] Add HTML export destination for browsable local knowledge bundles.
 	- Acceptance: artifacts can be exported as static HTML with a local index page and no hosted dependency.
@@ -53,8 +53,8 @@ Legend:
 
 ## P3: Presentation and Ecosystem Polish
 
-- [ ] [P3] Add a short showcase walkthrough that demonstrates Ruff language strengths through TotalRecall.
-	- Acceptance: docs explain provider modules, destination modules, retry logic, local-first state, and tests as a cohesive Ruff example.
+- [ ] [P3] Add a short showcase walkthrough that demonstrates Kujo language strengths through TotalRecall.
+	- Acceptance: docs explain provider modules, destination modules, retry logic, local-first state, and tests as a cohesive Kujo example.
 - [ ] [P3] Add generated command reference docs from the CLI help surface.
 	- Acceptance: docs cannot drift from `print_usage()` without a docs check failure.
 - [ ] [P3] Add example fixture packs for Fathom, Slack, GitHub activity, and chat exports.

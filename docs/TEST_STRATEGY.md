@@ -4,18 +4,18 @@ TotalRecall uses a layered validation strategy so behavior is covered at the hel
 
 ## Test Layers
 
-1. Ruff unit tests for pure helpers, state transitions, parsing, and formatting
+1. Kujo unit tests for pure helpers, state transitions, parsing, and formatting
 2. Python integration harnesses for end-to-end CLI behavior against deterministic mock servers
 3. Shell smoke tests for wrapper/runtime behavior
 4. Soak and chaos profiles for regression budgets
 
 ## Coverage Policy
 
-Ruff's native test runner does not currently emit line or branch coverage for Ruff source files. Until the runtime exposes that, CI enforces:
+Kujo's native test runner does not currently emit line or branch coverage for Kujo source files. Until the runtime exposes that, CI enforces:
 
 - `80%` minimum line coverage across Python harnesses
 - `55%` minimum branch coverage across Python harnesses
-- full pass status for Ruff unit tests
+- full pass status for Kujo unit tests
 - full pass status for deterministic integration, soak, chaos, and smoke suites
 
 The thresholds are enforced by `scripts/check_python_harness_coverage.sh` and consumed by `scripts/quality_gate.sh`.
@@ -23,7 +23,7 @@ The thresholds are enforced by `scripts/check_python_harness_coverage.sh` and co
 ## Operational Validation Path
 
 ```bash
-ruff test
+kujo test
 scripts/check_python_harness_coverage.sh
 scripts/quality_gate.sh
 ```

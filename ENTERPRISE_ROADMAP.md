@@ -36,7 +36,7 @@ Legend:
 - [x] [P0] Replace placeholder `imported_at` with a real ISO 8601 UTC timestamp.
 	- Delivered runtime UTC formatter from epoch seconds plus sync-state and note metadata population with deterministic timestamp tests.
 - [x] [P0] Add schema versioning + migrations for sync state format changes.
-	- Delivered sync-state schema v2 with load-time migration of legacy imports and timestamp normalization coverage in `tests/sync_state_test.ruff`.
+	- Delivered sync-state schema v2 with load-time migration of legacy imports and timestamp normalization coverage in `tests/sync_state_test.kujo`.
 - [x] [P0] Add strict non-zero exit codes for all failure classes (config/network/parse/write).
 	- Delivered explicit exit-code contract and deterministic class validation in `tests/exit_codes_harness.py`.
 - [x] [P0] Add resumable run behavior for partial failures (resume where prior run stopped).
@@ -64,9 +64,9 @@ Legend:
 - [x] [P1] Add secure secret handling guide + optional keychain integration for API tokens.
 	- Delivered keychain-backed secret resolution, security guidance in `docs/SECRETS_AND_KEYCHAIN.md`, and deterministic CLI validation in `tests/config_validate_harness.py`.
 - [x] [P1] Add optional encrypted-at-rest state file mode for regulated environments.
-	- Delivered encrypted sync-state envelopes with deterministic round-trip and CLI coverage in `tests/sync_state_test.ruff` and `tests/encrypted_state_audit_harness.py`.
+	- Delivered encrypted sync-state envelopes with deterministic round-trip and CLI coverage in `tests/sync_state_test.kujo` and `tests/encrypted_state_audit_harness.py`.
 - [x] [P1] Add audit log mode for compliance-sensitive installs.
-	- Delivered append-only JSONL audit logging with module tests and end-to-end CLI coverage in `tests/audit_test.ruff` and `tests/encrypted_state_audit_harness.py`.
+	- Delivered append-only JSONL audit logging with module tests and end-to-end CLI coverage in `tests/audit_test.kujo` and `tests/encrypted_state_audit_harness.py`.
 - [x] [P1] Add destination health preflight with actionable diagnostics.
 	- Delivered classified Strata preflight diagnostics surfaced via `fathom pull`, `config validate`, and `doctor`, with contract coverage in `tests/strata_contract_harness.py`.
 - [x] [P1] Add config lint command (validate env + file + permissions + endpoint reachability).
@@ -83,13 +83,13 @@ Legend:
 ## P1: Test and QA Maturity
 
 - [x] [P1] Set target line/branch coverage threshold and enforce in CI.
-	- Delivered enforced Python harness coverage floors (`80%` line / `55%` branch) via `scripts/check_python_harness_coverage.sh` and CI workflows, alongside the full Ruff fixture and integration matrix.
+	- Delivered enforced Python harness coverage floors (`80%` line / `55%` branch) via `scripts/check_python_harness_coverage.sh` and CI workflows, alongside the full Kujo fixture and integration matrix.
 - [x] [P1] Add contract tests for Fathom response shape variants.
-	- Delivered transcript and pagination shape coverage in `tests/fathom_provider_test.ruff`, `tests/fathom_pagination_harness.py`, and the broader CLI contract suite.
+	- Delivered transcript and pagination shape coverage in `tests/fathom_provider_test.kujo`, `tests/fathom_pagination_harness.py`, and the broader CLI contract suite.
 - [x] [P1] Add contract tests for Strata response shape variants and error envelopes.
 	- Delivered Strata note-envelope and health-diagnostic contract coverage in `tests/strata_contract_harness.py`.
 - [x] [P1] Add golden-file tests for generated note markdown.
-	- Delivered exact markdown fixture coverage in `tests/artifact_test.ruff` with `tests/fixtures/golden_meeting_note.md`.
+	- Delivered exact markdown fixture coverage in `tests/artifact_test.kujo` with `tests/fixtures/golden_meeting_note.md`.
 - [x] [P1] Add soak test (high-volume meetings + transcripts) for memory and latency regression tracking.
 	- Delivered deterministic high-volume dry-run budgets in `tests/soak_harness.py` and `docs/PERFORMANCE_SLOS.md`.
 - [x] [P1] Add chaos test profile (random 429/500/connection-reset during long runs).
@@ -100,24 +100,24 @@ Legend:
 ## P2: Product Functionality Expansion (Expected From This Tool)
 
 - [x] [P2] Implement provider plugin interface and registration model.
-	- Delivered registry-backed provider selection with `src/core/provider_registry.ruff` and shared pipeline dispatch in `src/main.ruff`.
+	- Delivered registry-backed provider selection with `src/core/provider_registry.kujo` and shared pipeline dispatch in `src/main.kujo`.
 - [x] [P2] Add first additional providers after Fathom:
 	- Slack threads
 	- GitHub activity
 	- Chat export imports
 	- Delivered `chat-export`, `slack`, and `github-activity` provider flows with deterministic coverage in `tests/chat_export_markdown_harness.py`, `tests/slack_policy_harness.py`, and `tests/github_activity_local_index_harness.py`.
 - [x] [P2] Add destination plugin interface and registration model.
-	- Delivered registry-backed destination selection with `src/core/destination_registry.ruff` plus shared write/preflight dispatch in `src/main.ruff`.
+	- Delivered registry-backed destination selection with `src/core/destination_registry.kujo` plus shared write/preflight dispatch in `src/main.kujo`.
 - [x] [P2] Add local markdown-folder destination (filesystem export).
-	- Delivered `markdown-folder` destination with update-in-place behavior and end-to-end coverage in `tests/filesystem_destinations_test.ruff` and `tests/chat_export_markdown_harness.py`.
+	- Delivered `markdown-folder` destination with update-in-place behavior and end-to-end coverage in `tests/filesystem_destinations_test.kujo` and `tests/chat_export_markdown_harness.py`.
 - [x] [P2] Add local database/index destination optimized for search/analytics.
 	- Delivered `local-index`, a filesystem-backed JSON document index with deterministic end-to-end coverage in `tests/local_index_harness.py`.
 - [x] [P2] Add bidirectional reconciliation options where feasible.
 	- Delivered destination-aware reconciliation that can rebuild sync-state mappings after state loss, with deterministic coverage in `tests/reconciliation_harness.py`.
 - [x] [P2] Add field mapping templates and profile-based tagging rules.
-	- Delivered title mapping templates plus profile-based and metadata-derived tagging rules, covered by `tests/import_policy_test.ruff`, `tests/slack_policy_harness.py`, and `tests/github_activity_local_index_harness.py`.
+	- Delivered title mapping templates plus profile-based and metadata-derived tagging rules, covered by `tests/import_policy_test.kujo`, `tests/slack_policy_harness.py`, and `tests/github_activity_local_index_harness.py`.
 - [x] [P2] Add content dedup heuristics beyond source_id (hash/title/time-window).
-	- Delivered in-run heuristic duplicate detection and state-backed title/time-window matching with coverage in `tests/import_policy_test.ruff` and `tests/slack_policy_harness.py`.
+	- Delivered in-run heuristic duplicate detection and state-backed title/time-window matching with coverage in `tests/import_policy_test.kujo` and `tests/slack_policy_harness.py`.
 - [x] [P2] Add selective sync filters:
 	- participants
 	- meeting title patterns
@@ -150,7 +150,7 @@ Legend:
 	- Delivered source-artifact checksuming and GitHub provenance attestations in `.github/workflows/release.yml`.
 - [x] [P3] Add automated changelog generation from categorized commits.
 	- Delivered `scripts/generate_changelog.py` and release workflow integration.
-- [x] [P3] Add compatibility matrix docs (Ruff runtime versions, Strata API versions, provider API versions).
+- [x] [P3] Add compatibility matrix docs (Kujo runtime versions, Strata API versions, provider API versions).
 	- Delivered `docs/COMPATIBILITY_MATRIX.md`.
 - [x] [P3] Add backward-compatibility policy and deprecation lifecycle.
 	- Delivered `docs/BACKWARD_COMPATIBILITY.md`.

@@ -4,7 +4,7 @@ This document records the surfaces we explicitly support today and the contract 
 
 | Surface | Supported / Tested | Notes |
 |---|---|---|
-| Ruff runtime | Current `rufflang/ruff` `main` build via `scripts/setup_ruff_runtime.sh` | CI builds a fresh runtime on Linux and macOS. |
+| Kujo runtime | Current `kujolang/kujo` `main` build via `scripts/setup_kujo_runtime.sh` | CI builds a fresh runtime on Linux and macOS. |
 | CLI wrapper | Bash on macOS and Linux | Verified by CI wrapper smoke. |
 | Provider API | Fathom external API v1 | Pagination and transcript shape variants are covered by contract tests. |
 | Provider Files | Local chat export JSON | Supports simple conversation arrays and OpenAI-style `mapping` exports. |

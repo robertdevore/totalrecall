@@ -32,7 +32,7 @@ TotalRecall is designed around a few strong constraints:
 
 - macOS or Linux
 - Bash for the `./scripts/totalrecall` wrapper
-- a local Ruff runtime available through `RUFF_BIN` or the default project runtime path
+- a local Kujo runtime available through `KUJO_BIN` or the default project runtime path
 - Strata running locally when the destination is `strata`
 - A Fathom API key only if you plan to use the live `fathom` provider path
 
@@ -276,7 +276,7 @@ TotalRecall includes the controls you would expect from a bounded local automati
 ### Run unit tests
 
 ```bash
-ruff test
+kujo test
 ```
 
 ### Run the local quality gate
@@ -285,7 +285,7 @@ ruff test
 scripts/quality_gate.sh
 ```
 
-The quality gate runs Ruff tests, Python harness coverage enforcement, deterministic integration harnesses, smoke checks, and docs validation.
+The quality gate runs Kujo tests, Python harness coverage enforcement, deterministic integration harnesses, smoke checks, and docs validation.
 
 ## Project Status
 

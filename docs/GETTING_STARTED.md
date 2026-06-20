@@ -7,7 +7,7 @@ This guide covers the two most common local setups:
 
 ## Prerequisites
 
-- Ruff available locally
+- Kujo available locally
 - a checked-out copy of this repository
 - Strata running locally if you plan to write to the `strata` destination
 - a Fathom API key if you plan to use the live `fathom` provider path

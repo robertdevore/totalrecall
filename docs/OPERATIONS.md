@@ -166,7 +166,7 @@ scripts/quality_gate.sh
 
 That gate runs:
 
-- Ruff tests
+- Kujo tests
 - Python harness coverage enforcement
 - deterministic provider/destination harnesses
 - smoke checks

@@ -29,6 +29,15 @@ func local_index_definition() {
 	}
 }
 
+func html_export_definition() {
+	return {
+		"id": "html-export",
+		"display_name": "HTML Export",
+		"supports_health": true,
+		"writes_local_files": true
+	}
+}
+
 export func normalize_destination_id(raw_value) {
 	value := lower(trim(to_string(raw_value)))
 	if value == "" {
@@ -39,6 +48,9 @@ export func normalize_destination_id(raw_value) {
 	}
 	if value == "index" || value == "local_index" || value == "local-index" {
 		return "local-index"
+	}
+	if value == "html" || value == "html_export" || value == "html-export" {
+		return "html-export"
 	}
 	return value
 }
@@ -54,9 +66,12 @@ export func get_destination_definition(destination_id) {
 	if normalized == "local-index" {
 		return local_index_definition()
 	}
+	if normalized == "html-export" {
+		return html_export_definition()
+	}
 	return {}
 }
 
 export func list_destination_definitions() {
-	return [strata_definition(), markdown_folder_definition(), local_index_definition()]
+	return [strata_definition(), markdown_folder_definition(), local_index_definition(), html_export_definition()]
 }

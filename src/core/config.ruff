@@ -103,6 +103,7 @@ func known_config_file_keys() {
 		"TOTALRECALL_SLACK_EXPORT_PATH",
 		"TOTALRECALL_GITHUB_ACTIVITY_PATH",
 		"TOTALRECALL_MARKDOWN_OUTPUT_DIR",
+		"TOTALRECALL_HTML_OUTPUT_DIR",
 		"TOTALRECALL_LOCAL_INDEX_DIR",
 		"TOTALRECALL_MAPPING_TEMPLATE",
 		"TOTALRECALL_TAG_PROFILE",
@@ -220,6 +221,7 @@ export func load_config(config_path_override) {
 		"strata_api_base_url": DEFAULT_STRATA_API_BASE_URL,
 		"strata_api_token": "",
 		"markdown_output_dir": "",
+		"html_output_dir": "",
 		"local_index_dir": "",
 		"mapping_template": "default",
 		"tag_profile": "default",
@@ -307,6 +309,9 @@ export func load_config(config_path_override) {
 	}
 	if is_trueish(has_key(file_config, "TOTALRECALL_MARKDOWN_OUTPUT_DIR")) {
 		config["markdown_output_dir"] := trim(to_string(file_config["TOTALRECALL_MARKDOWN_OUTPUT_DIR"]))
+	}
+	if is_trueish(has_key(file_config, "TOTALRECALL_HTML_OUTPUT_DIR")) {
+		config["html_output_dir"] := trim(to_string(file_config["TOTALRECALL_HTML_OUTPUT_DIR"]))
 	}
 	if is_trueish(has_key(file_config, "TOTALRECALL_LOCAL_INDEX_DIR")) {
 		config["local_index_dir"] := trim(to_string(file_config["TOTALRECALL_LOCAL_INDEX_DIR"]))
@@ -460,6 +465,10 @@ export func load_config(config_path_override) {
 	env_markdown_output_dir := trim(env("TOTALRECALL_MARKDOWN_OUTPUT_DIR"))
 	if env_markdown_output_dir != "" {
 		config["markdown_output_dir"] := env_markdown_output_dir
+	}
+	env_html_output_dir := trim(env("TOTALRECALL_HTML_OUTPUT_DIR"))
+	if env_html_output_dir != "" {
+		config["html_output_dir"] := env_html_output_dir
 	}
 	env_local_index_dir := trim(env("TOTALRECALL_LOCAL_INDEX_DIR"))
 	if env_local_index_dir != "" {
@@ -695,6 +704,9 @@ export func validate_pipeline_config(config, provider_id, destination_id) {
 	}
 	if destination_id == "markdown-folder" && trim(to_string(dict_get_or(config, "markdown_output_dir", ""))) == "" {
 		return "Missing markdown output directory. Set TOTALRECALL_MARKDOWN_OUTPUT_DIR."
+	}
+	if destination_id == "html-export" && trim(to_string(dict_get_or(config, "html_output_dir", ""))) == "" {
+		return "Missing HTML output directory. Set TOTALRECALL_HTML_OUTPUT_DIR."
 	}
 	if destination_id == "local-index" && trim(to_string(dict_get_or(config, "local_index_dir", ""))) == "" {
 		return "Missing local index directory. Set TOTALRECALL_LOCAL_INDEX_DIR."

@@ -4,12 +4,14 @@ from src.core.common import dict_get_or, str_contains, shell_quote
 from src.core.artifact import new_artifact
 from src.destinations.markdown_folder import create_markdown_file, update_markdown_file, diagnose_markdown_folder
 from src.destinations.local_index import create_index_document, update_index_document, diagnose_local_index
+from src.destinations.html_export import create_html_file, update_html_file, diagnose_html_export
 
 TEST_MARKDOWN_DIR := "/tmp/totalrecall_markdown_dest_test"
 TEST_INDEX_DIR := "/tmp/totalrecall_local_index_test"
+TEST_HTML_DIR := "/tmp/totalrecall_html_export_test"
 
 func cleanup_test_dirs() {
-	execute_status("rm -rf " + shell_quote(TEST_MARKDOWN_DIR) + " " + shell_quote(TEST_INDEX_DIR))
+	execute_status("rm -rf " + shell_quote(TEST_MARKDOWN_DIR) + " " + shell_quote(TEST_INDEX_DIR) + " " + shell_quote(TEST_HTML_DIR))
 }
 
 func sample_artifact() {
@@ -96,6 +98,45 @@ test "local index destination rejects path traversal note IDs" {
 
 	updated_backslash := update_index_document(TEST_INDEX_DIR, "nested\\escape.json", artifact)
 	assert_false(dict_get_or(updated_backslash, "ok", true))
+
+	cleanup_test_dirs()
+}
+
+test "html export destination writes static pages and index" {
+	cleanup_test_dirs()
+	artifact := sample_artifact()
+	artifact["body"] := "<script>alert('nope')</script>\nPlain text"
+	diag := diagnose_html_export(TEST_HTML_DIR)
+	assert_true(dict_get_or(diag, "ok", false))
+
+	created := create_html_file(TEST_HTML_DIR, artifact)
+	assert_true(dict_get_or(created, "ok", false))
+	note_id := dict_get_or(created, "note_id", "")
+	assert_true(path_exists(TEST_HTML_DIR + "/" + note_id))
+	assert_true(path_exists(TEST_HTML_DIR + "/index.html"))
+	content := read_file(TEST_HTML_DIR + "/" + note_id)
+	assert_true(str_contains(content, "&lt;script&gt;alert"))
+	index := read_file(TEST_HTML_DIR + "/index.html")
+	assert_true(str_contains(index, note_id))
+
+	artifact["body"] := "Updated HTML export"
+	updated := update_html_file(TEST_HTML_DIR, note_id, artifact)
+	assert_true(dict_get_or(updated, "ok", false))
+	updated_content := read_file(TEST_HTML_DIR + "/" + note_id)
+	assert_true(str_contains(updated_content, "Updated HTML export"))
+
+	cleanup_test_dirs()
+}
+
+test "html export destination rejects path traversal note IDs" {
+	cleanup_test_dirs()
+	artifact := sample_artifact()
+	diag := diagnose_html_export(TEST_HTML_DIR)
+	assert_true(dict_get_or(diag, "ok", false))
+
+	updated := update_html_file(TEST_HTML_DIR, "../totalrecall_escape.html", artifact)
+	assert_false(dict_get_or(updated, "ok", true))
+	assert_false(path_exists("/tmp/totalrecall_escape.html"))
 
 	cleanup_test_dirs()
 }

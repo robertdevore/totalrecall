@@ -15,6 +15,7 @@ from src.providers.github_activity import pull_github_activity
 from src.destinations.strata import create_note_with_retry_settings, update_note_with_retry_settings, diagnose_strata_health_with_retry_settings
 from src.destinations.markdown_folder import create_markdown_file, update_markdown_file, diagnose_markdown_folder
 from src.destinations.local_index import create_index_document, update_index_document, diagnose_local_index
+from src.destinations.html_export import create_html_file, update_html_file, diagnose_html_export
 from src.core.audit import append_audit_event
 from src.core.provider_registry import normalize_provider_id, command_to_provider_id
 from src.core.destination_registry import normalize_destination_id
@@ -945,6 +946,9 @@ func destination_diagnostic(config, destination_id) {
 	if destination_id == "local-index" {
 		return diagnose_local_index(dict_get_or(config, "local_index_dir", ""))
 	}
+	if destination_id == "html-export" {
+		return diagnose_html_export(dict_get_or(config, "html_output_dir", ""))
+	}
 	return {
 		"ok": false,
 		"status": 0,
@@ -1199,6 +1203,12 @@ func write_artifact_to_destination(config, destination_id, artifact, existing_no
 		}
 		return create_index_document(dict_get_or(config, "local_index_dir", ""), artifact)
 	}
+	if destination_id == "html-export" {
+		if update_existing {
+			return update_html_file(dict_get_or(config, "html_output_dir", ""), existing_note_id, artifact)
+		}
+		return create_html_file(dict_get_or(config, "html_output_dir", ""), artifact)
+	}
 	return {"ok": false, "note_id": "", "error": "Unsupported destination: " + destination_id}
 }
 
@@ -1354,6 +1364,7 @@ func run_diagnostics_command(config, cli_args, command_name) {
 			"slack_export_path": trim(to_string(dict_get_or(output_config, "slack_export_path", ""))),
 			"github_activity_path": trim(to_string(dict_get_or(output_config, "github_activity_path", ""))),
 			"markdown_output_dir": trim(to_string(dict_get_or(output_config, "markdown_output_dir", ""))),
+			"html_output_dir": trim(to_string(dict_get_or(output_config, "html_output_dir", ""))),
 			"local_index_dir": trim(to_string(dict_get_or(output_config, "local_index_dir", ""))),
 			"unknown_config_keys": unknown_config_keys,
 			"fathom_transcript_workers": dict_get_or(output_config, "fathom_transcript_workers", 1),

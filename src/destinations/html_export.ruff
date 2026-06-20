@@ -1,0 +1,104 @@
+# TotalRecall — HTML Export Destination
+#
+# Writes dependency-free static HTML files plus a local index page.
+
+from src.core.common import dict_get_or, is_falseish, slugify_text, ensure_directory, safe_relative_note_id, str_contains
+
+func html_note_filename(artifact) {
+	title_slug := slugify_text(dict_get_or(artifact, "title", "untitled"))
+	source_slug := slugify_text(dict_get_or(artifact, "source", "artifact"))
+	source_id_slug := slugify_text(dict_get_or(artifact, "source_id", "item"))
+	return source_slug + "--" + source_id_slug + "--" + title_slug + ".html"
+}
+
+func html_escape(raw_value) {
+	text := to_string(raw_value)
+	text := replace(text, "&", "&amp;")
+	text := replace(text, "<", "&lt;")
+	text := replace(text, ">", "&gt;")
+	text := replace(text, "\"", "&quot;")
+	return replace(text, "'", "&#39;")
+}
+
+func join_note_path(output_dir, note_id) {
+	return trim(to_string(output_dir)) + "/" + trim(to_string(note_id))
+}
+
+func render_html_document(artifact) {
+	title := html_escape(dict_get_or(artifact, "title", "Untitled"))
+	body := html_escape(dict_get_or(artifact, "body", ""))
+	source := html_escape(dict_get_or(artifact, "source", ""))
+	source_id := html_escape(dict_get_or(artifact, "source_id", ""))
+	created_at := html_escape(dict_get_or(artifact, "created_at", ""))
+	return "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>" + title + "</title>\n<style>body{font-family:system-ui,-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;line-height:1.55;margin:0;background:#f7f7f5;color:#181818}.wrap{max-width:920px;margin:0 auto;padding:40px 20px}a{color:#065f73}.meta{color:#555;font-size:14px;margin-bottom:28px}article{background:#fff;border:1px solid #ddd;padding:28px;border-radius:8px}pre{white-space:pre-wrap;font:inherit}</style>\n</head>\n<body>\n<main class=\"wrap\">\n<p><a href=\"index.html\">Index</a></p>\n<article>\n<h1>" + title + "</h1>\n<div class=\"meta\">" + source + " / " + source_id + " / " + created_at + "</div>\n<pre>" + body + "</pre>\n</article>\n</main>\n</body>\n</html>\n"
+}
+
+func render_index_link(note_id, title) {
+	return "<li><a href=\"" + html_escape(note_id) + "\">" + html_escape(title) + "</a></li>\n"
+}
+
+func ensure_index_link(output_dir, note_id, title) {
+	index_path := join_note_path(output_dir, "index.html")
+	link := render_index_link(note_id, title)
+	if is_falseish(path_exists(index_path)) {
+		content := "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n<meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n<title>TotalRecall HTML Export</title>\n<style>body{font-family:system-ui,-apple-system,BlinkMacSystemFont,\"Segoe UI\",sans-serif;line-height:1.55;margin:0;background:#f7f7f5;color:#181818}.wrap{max-width:920px;margin:0 auto;padding:40px 20px}a{color:#065f73}</style>\n</head>\n<body>\n<main class=\"wrap\">\n<h1>TotalRecall HTML Export</h1>\n<ul>\n" + link + "</ul>\n</main>\n</body>\n</html>\n"
+		write_file(index_path, content, true)
+		return true
+	}
+
+	content := read_file(index_path)
+	if str_contains(content, "href=\"" + note_id + "\"") {
+		return true
+	}
+	content := replace(content, "</ul>", link + "</ul>")
+	write_file(index_path, content, true)
+	return true
+}
+
+export func diagnose_html_export(output_dir) {
+	target := trim(to_string(output_dir))
+	if target == "" {
+		return {"ok": false, "status": 0, "classification": "path_missing", "action": "Set TOTALRECALL_HTML_OUTPUT_DIR.", "preview": "", "error": "HTML output directory is not configured"}
+	}
+	if is_falseish(ensure_directory(target)) {
+		return {"ok": false, "status": 0, "classification": "path_unwritable", "action": "Choose a writable HTML export directory.", "preview": "", "error": "Failed to create or access HTML output directory"}
+	}
+	return {"ok": true, "status": 0, "classification": "ok", "action": "HTML export directory is ready.", "preview": target, "error": ""}
+}
+
+export func create_html_file(output_dir, artifact) {
+	target := trim(to_string(output_dir))
+	if is_falseish(ensure_directory(target)) {
+		return {"ok": false, "note_id": "", "error": "Failed to create HTML output directory"}
+	}
+	note_id := html_note_filename(artifact)
+	if is_falseish(safe_relative_note_id(note_id)) {
+		return {"ok": false, "note_id": "", "error": "Generated HTML note ID was not safe"}
+	}
+	full_path := join_note_path(target, note_id)
+	try {
+		write_file(full_path, render_html_document(artifact), true)
+		ensure_index_link(target, note_id, dict_get_or(artifact, "title", "Untitled"))
+		return {"ok": true, "note_id": note_id, "error": ""}
+	} except err {
+		return {"ok": false, "note_id": "", "error": "Failed to write HTML artifact: " + to_string(err)}
+	}
+}
+
+export func update_html_file(output_dir, note_id, artifact) {
+	target := trim(to_string(output_dir))
+	if is_falseish(ensure_directory(target)) {
+		return {"ok": false, "note_id": "", "error": "Failed to create HTML output directory"}
+	}
+	if is_falseish(safe_relative_note_id(note_id)) {
+		return {"ok": false, "note_id": "", "error": "Invalid existing HTML note ID"}
+	}
+	full_path := join_note_path(target, note_id)
+	try {
+		write_file(full_path, render_html_document(artifact), true)
+		ensure_index_link(target, note_id, dict_get_or(artifact, "title", "Untitled"))
+		return {"ok": true, "note_id": note_id, "error": ""}
+	} except err {
+		return {"ok": false, "note_id": "", "error": "Failed to update HTML artifact: " + to_string(err)}
+	}
+}

@@ -5,7 +5,7 @@
 # See README.md for full documentation.
 
 from src.core.common import is_trueish, is_falseish, dict_get_or, str_contains, str_starts_with, current_iso8601_utc
-from src.core.config import load_config, validate_pipeline_config, mask_api_key
+from src.core.config import load_config, validate_pipeline_config, mask_api_key, parse_config_file, unknown_config_file_keys
 from src.core.artifact import import_key, format_artifact_note_body, new_artifact
 from src.core.sync_state import load_state_result, save_state_with_lock_and_crypto_options, is_imported, record_import
 from src.core.redaction import redact_sensitive_text, redact_sensitive_value
@@ -852,6 +852,13 @@ func append_check(checks, status, name, message) {
 	})
 }
 
+func diagnostic_unknown_config_keys(output_config, config_path) {
+	if config_path != "" {
+		return unknown_config_file_keys(parse_config_file(config_path))
+	}
+	return dict_get_or(output_config, "_unknown_config_keys", [])
+}
+
 func render_status_label(status) {
 	if status == "ok" {
 		return "OK"
@@ -1249,6 +1256,13 @@ func run_diagnostics_command(config, cli_args, command_name) {
 		}
 	}
 
+	unknown_config_keys := diagnostic_unknown_config_keys(output_config, config_path)
+	if len(unknown_config_keys) > 0 {
+		message := "Unknown config key(s) ignored: " + join_positionals(unknown_config_keys)
+		checks := append_check(checks, "warning", "unknown-config-keys", message)
+		warnings := push(warnings, message)
+	}
+
 	base_validation_error := validate_pipeline_config(output_config, provider_id, destination_id)
 	if base_validation_error != "" {
 		checks := append_check(checks, "error", "required-settings", base_validation_error)
@@ -1341,6 +1355,7 @@ func run_diagnostics_command(config, cli_args, command_name) {
 			"github_activity_path": trim(to_string(dict_get_or(output_config, "github_activity_path", ""))),
 			"markdown_output_dir": trim(to_string(dict_get_or(output_config, "markdown_output_dir", ""))),
 			"local_index_dir": trim(to_string(dict_get_or(output_config, "local_index_dir", ""))),
+			"unknown_config_keys": unknown_config_keys,
 			"fathom_transcript_workers": dict_get_or(output_config, "fathom_transcript_workers", 1),
 			"fathom_api_key": mask_api_key(dict_get_or(output_config, "fathom_api_key", "")),
 			"strata_api_token": mask_api_key(dict_get_or(output_config, "strata_api_token", "")),

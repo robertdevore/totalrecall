@@ -94,6 +94,7 @@ def write_config(path: Path, port: int, fake_keychain: Path, audit_path: Path, s
 				"TOTALRECALL_STATE_ENCRYPT=1",
 				f"TOTALRECALL_AUDIT_LOG_PATH={audit_path}",
 				f"TOTALRECALL_STATE_PATH={state_path}",
+				"TOTALRECALL_DESTINATON=strata",
 			]
 		)
 		+ "\n",
@@ -176,6 +177,11 @@ def main() -> int:
 			for required_name in {"keychain", "strata-health", "audit-log", "state-read"}:
 				if statuses.get(required_name) != "ok":
 					raise AssertionError(f"Expected {required_name}=ok for {command_name}. Checks={checks}")
+			if statuses.get("unknown-config-keys") != "warning":
+				raise AssertionError(f"Expected unknown-config-keys warning for {command_name}. Checks={checks}")
+			warnings = payload.get("warnings", [])
+			if not any("TOTALRECALL_DESTINATON" in str(warning) for warning in warnings):
+				raise AssertionError(f"Expected misspelled key warning in {command_name}. Payload={payload}")
 
 		config_payload = validate_payload.get("config", {})
 		if config_payload.get("use_keychain") is not True:
@@ -184,6 +190,8 @@ def main() -> int:
 			raise AssertionError(f"Expected state_encryption_enabled=true in payload: {validate_payload}")
 		if config_payload.get("fathom_api_key") != "fath...hain":
 			raise AssertionError(f"Expected masked keychain-backed Fathom key in payload: {validate_payload}")
+		if "TOTALRECALL_DESTINATON" not in config_payload.get("unknown_config_keys", []):
+			raise AssertionError(f"Expected unknown config key payload: {validate_payload}")
 
 		print("[PASS] config validate + doctor keychain scenario")
 		return 0

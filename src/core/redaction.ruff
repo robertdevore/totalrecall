@@ -46,9 +46,9 @@ export func redact_sensitive_text(raw_text, config) {
 		]
 		i := 0
 		while i < len(keys_to_check) {
-			key := keys_to_check[i]
-			if has_key(config, key) == 1 {
-				text := redact_literal(text, dict_get_or(config, key, ""))
+			secret_name := keys_to_check[i]
+			if has_key(config, secret_name) == 1 {
+				text := redact_literal(text, dict_get_or(config, secret_name, ""))
 			}
 			i := i + 1
 		}
@@ -60,29 +60,12 @@ export func redact_sensitive_value(value, config) {
 	if type(value) == "string" {
 		return redact_sensitive_text(value, config)
 	}
-	if type(value) == "array" {
-		result := []
-		i := 0
-		while i < len(value) {
-			result := push(result, redact_sensitive_value(value[i], config))
-			i := i + 1
-		}
-		return result
+
+	serialized := to_json(value)
+	redacted := redact_sensitive_text(serialized, config)
+	try {
+		return parse_json(redacted)
+	} except err {
+		return redacted
 	}
-	if type(value) == "dict" {
-		result := {}
-		field_keys := keys(value)
-		i := 0
-		while i < len(field_keys) {
-			key := field_keys[i]
-			if secret_key_name(key) {
-				result[key] := redact_secret_literal(dict_get_or(value, key, ""))
-			} else {
-				result[key] := redact_sensitive_value(dict_get_or(value, key, null), config)
-			}
-			i := i + 1
-		}
-		return result
-	}
-	return value
 }

@@ -60,7 +60,7 @@ func resolve_config_file_path(config_path_override) {
 	return ""
 }
 
-func parse_config_file(file_path) {
+export func parse_config_file(file_path) {
 	if file_path == "" {
 		return {}
 	}
@@ -89,6 +89,91 @@ func parse_config_file(file_path) {
 	}
 
 	return parsed_config
+}
+
+func known_config_file_keys() {
+	return [
+		"FATHOM_API_KEY",
+		"FATHOM_API_BASE",
+		"STRATA_API_BASE_URL",
+		"STRATA_API_TOKEN",
+		"TOTALRECALL_PROVIDER",
+		"TOTALRECALL_DESTINATION",
+		"TOTALRECALL_CHAT_EXPORT_PATH",
+		"TOTALRECALL_SLACK_EXPORT_PATH",
+		"TOTALRECALL_GITHUB_ACTIVITY_PATH",
+		"TOTALRECALL_MARKDOWN_OUTPUT_DIR",
+		"TOTALRECALL_LOCAL_INDEX_DIR",
+		"TOTALRECALL_MAPPING_TEMPLATE",
+		"TOTALRECALL_TAG_PROFILE",
+		"TOTALRECALL_FILTER_TITLE_PATTERNS",
+		"TOTALRECALL_FILTER_PARTICIPANTS",
+		"TOTALRECALL_FILTER_PROJECTS",
+		"TOTALRECALL_FILTER_TAGS",
+		"TOTALRECALL_TAG_FROM_PROJECTS",
+		"TOTALRECALL_TAG_FROM_PARTICIPANTS",
+		"TOTALRECALL_DEDUP_TIME_WINDOW_DAYS",
+		"TOTALRECALL_RECONCILE_DESTINATIONS",
+		"TOTALRECALL_USE_KEYCHAIN",
+		"TOTALRECALL_KEYCHAIN_COMMAND",
+		"TOTALRECALL_FATHOM_KEYCHAIN_SERVICE",
+		"TOTALRECALL_FATHOM_KEYCHAIN_ACCOUNT",
+		"TOTALRECALL_STRATA_KEYCHAIN_SERVICE",
+		"TOTALRECALL_STRATA_KEYCHAIN_ACCOUNT",
+		"TOTALRECALL_STATE_ENCRYPT",
+		"TOTALRECALL_STATE_ENCRYPTION_KEY",
+		"TOTALRECALL_STATE_ENCRYPTION_KEYCHAIN_SERVICE",
+		"TOTALRECALL_STATE_ENCRYPTION_KEYCHAIN_ACCOUNT",
+		"TOTALRECALL_AUDIT_LOG_PATH",
+		"TOTALRECALL_STATE_PATH",
+		"TOTALRECALL_LIMIT",
+		"TOTALRECALL_RETRY_MAX_ATTEMPTS",
+		"TOTALRECALL_RETRY_BACKOFF_MS",
+		"TOTALRECALL_RETRY_JITTER_MS",
+		"TOTALRECALL_FATHOM_REQUESTS_PER_SECOND",
+		"TOTALRECALL_FATHOM_TRANSCRIPT_WORKERS",
+		"TOTALRECALL_FATHOM_MEETINGS_RETRY_MAX_ATTEMPTS",
+		"TOTALRECALL_FATHOM_TRANSCRIPT_RETRY_MAX_ATTEMPTS",
+		"TOTALRECALL_STRATA_HEALTH_RETRY_MAX_ATTEMPTS",
+		"TOTALRECALL_STRATA_NOTE_RETRY_MAX_ATTEMPTS",
+		"TOTALRECALL_FATHOM_MEETINGS_TIMEOUT_MS",
+		"TOTALRECALL_FATHOM_TRANSCRIPT_TIMEOUT_MS",
+		"TOTALRECALL_STRATA_HEALTH_TIMEOUT_MS",
+		"TOTALRECALL_STRATA_NOTE_TIMEOUT_MS",
+		"TOTALRECALL_LOG_FORMAT"
+	]
+}
+
+func known_config_file_key_map() {
+	items := known_config_file_keys()
+	known := {}
+	idx := 0
+	while idx < len(items) {
+		known[items[idx]] := true
+		idx := idx + 1
+	}
+	return known
+}
+
+export func unknown_config_file_keys(file_config) {
+	if type(file_config) != "dict" {
+		return []
+	}
+
+	known_keys := known_config_file_key_map()
+	unknown := []
+	file_keys := keys(file_config)
+	i := 0
+	while i < len(file_keys) {
+		key := trim(to_string(file_keys[i]))
+		if key != "" && has_key(known_keys, key) != 1 {
+			if str_starts_with(key, "TOTALRECALL_") || str_starts_with(key, "FATHOM_") || str_starts_with(key, "STRATA_") {
+				unknown := push(unknown, key)
+			}
+		}
+		i := i + 1
+	}
+	return unknown
 }
 
 func keychain_lookup(command_name, service_name, account_name) {
@@ -181,7 +266,8 @@ export func load_config(config_path_override) {
 		"include_summary": false,
 		"include_action_items": false,
 		"_config_path": "",
-		"_config_error": ""
+		"_config_error": "",
+		"_unknown_config_keys": []
 	}
 
 	config_file := resolve_config_file_path(config_path_override)
@@ -191,6 +277,7 @@ export func load_config(config_path_override) {
 	config["_config_path"] := config_file
 
 	file_config := parse_config_file(config_file)
+	config["_unknown_config_keys"] := unknown_config_file_keys(file_config)
 	if is_trueish(has_key(file_config, "FATHOM_API_KEY")) {
 		config["fathom_api_key"] := trim(to_string(file_config["FATHOM_API_KEY"]))
 	}

@@ -17,6 +17,7 @@ func join_note_path(output_dir, note_id) {
 }
 
 func artifact_to_index_document(artifact) {
+	metadata := dict_get_or(artifact, "metadata", {})
 	return {
 		"source": dict_get_or(artifact, "source", ""),
 		"source_id": dict_get_or(artifact, "source_id", ""),
@@ -24,7 +25,13 @@ func artifact_to_index_document(artifact) {
 		"created_at": dict_get_or(artifact, "created_at", ""),
 		"artifact_type": dict_get_or(artifact, "artifact_type", ""),
 		"tags": dict_get_or(artifact, "tags", []),
-		"metadata": dict_get_or(artifact, "metadata", {}),
+		"metadata": metadata,
+		"provenance": {
+			"totalrecall_version": dict_get_or(metadata, "totalrecall_version", ""),
+			"run_id": dict_get_or(metadata, "run_id", ""),
+			"imported_at": dict_get_or(metadata, "imported_at", ""),
+			"destination": "local-index"
+		},
 		"body": dict_get_or(artifact, "body", ""),
 		"rendered_markdown": format_artifact_note_body(artifact)
 	}

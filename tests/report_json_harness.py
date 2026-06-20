@@ -150,6 +150,12 @@ def main() -> int:
 			raise AssertionError(f"Expected non-empty run_id in report: {report}")
 		if not isinstance(report.get("duration_ms"), (int, float)):
 			raise AssertionError(f"Expected numeric duration_ms in report: {report}")
+		timings = report.get("timings", {})
+		for key in ("destination_preflight_ms", "state_load_ms", "provider_fetch_ms", "destination_write_ms", "state_checkpoint_ms"):
+			if not isinstance(timings.get(key), (int, float)):
+				raise AssertionError(f"Expected numeric timing {key} in report: {report}")
+		if timings.get("provider_fetch_ms", 0) < 0:
+			raise AssertionError(f"Expected non-negative provider timing: {report}")
 
 		print("[PASS] report-json scenario")
 		return 0

@@ -123,6 +123,13 @@ def main() -> int:
 			raise AssertionError(f"Unexpected local index document: {index_doc}")
 		if "Indexed transcript content" not in str(index_doc.get("body", "")):
 			raise AssertionError(f"Expected transcript content in local index document: {index_doc}")
+		provenance = index_doc.get("provenance", {})
+		if provenance.get("destination") != "local-index":
+			raise AssertionError(f"Expected local-index provenance: {index_doc}")
+		if not str(provenance.get("run_id", "")).startswith("run_"):
+			raise AssertionError(f"Expected run_id provenance: {index_doc}")
+		if provenance.get("totalrecall_version") != "0.1.0":
+			raise AssertionError(f"Expected version provenance: {index_doc}")
 
 		print("[PASS] provider -> local-index scenario")
 		return 0

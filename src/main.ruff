@@ -1576,6 +1576,13 @@ func build_empty_report(config, status_value, dry_run, duration_ms) {
 		"status": status_value,
 		"dry_run": dry_run,
 		"duration_ms": duration_ms,
+		"timings": {
+			"destination_preflight_ms": dict_get_or(config, "_timing_destination_preflight_ms", 0),
+			"state_load_ms": dict_get_or(config, "_timing_state_load_ms", 0),
+			"provider_fetch_ms": dict_get_or(config, "_timing_provider_fetch_ms", 0),
+			"destination_write_ms": dict_get_or(config, "_timing_destination_write_ms", 0),
+			"state_checkpoint_ms": dict_get_or(config, "_timing_state_checkpoint_ms", 0)
+		},
 		"counts": {
 			"fetched_artifacts": 0,
 			"imported": 0,
@@ -1610,6 +1617,11 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 	force := dict_get_or(config, "force", false)
 	run_started_ms := time()
 	destination_id := dict_get_or(config, "destination_type", "strata")
+	config["_timing_destination_preflight_ms"] := 0
+	config["_timing_state_load_ms"] := 0
+	config["_timing_provider_fetch_ms"] := 0
+	config["_timing_destination_write_ms"] := 0
+	config["_timing_state_checkpoint_ms"] := 0
 	policy := build_import_policy(config)
 
 	if verbose {
@@ -1660,7 +1672,8 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 		diag := destination_diagnostic(config, destination_id)
 		if is_falseish(dict_get_or(diag, "ok", false)) {
 			err := describe_destination_diagnostic(diag)
-			emit_structured_log(config, destination_log_step(destination_id), "", err, time() - health_start_ms)
+			config["_timing_destination_preflight_ms"] := time() - health_start_ms
+			emit_structured_log(config, destination_log_step(destination_id), "", err, dict_get_or(config, "_timing_destination_preflight_ms", 0))
 			require_audit_event(config, "destination_preflight_failed", {
 				"run_id": dict_get_or(config, "run_id", ""),
 				"destination": destination_id,
@@ -1672,7 +1685,8 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 				"diagnostic": diag
 			})
 		}
-		emit_structured_log(config, destination_log_step(destination_id), "", "Destination is ready", time() - health_start_ms)
+		config["_timing_destination_preflight_ms"] := time() - health_start_ms
+		emit_structured_log(config, destination_log_step(destination_id), "", "Destination is ready", dict_get_or(config, "_timing_destination_preflight_ms", 0))
 		require_audit_event(config, "destination_preflight_ok", {
 			"run_id": dict_get_or(config, "run_id", ""),
 			"destination": destination_id,
@@ -1685,13 +1699,15 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 		}
 	}
 
+	state_load_start_ms := time()
 	state_result := load_state_result(dict_get_or(config, "state_path", ""), build_crypto_options(config))
+	config["_timing_state_load_ms"] := time() - state_load_start_ms
 	if is_falseish(dict_get_or(state_result, "ok", false)) {
 		err := dict_get_or(state_result, "error", "Failed to read sync state")
 		command_fail_and_exit(config, command_name, err, classify_error_exit_code(err, EXIT_WRITE), {})
 	}
 	state := dict_get_or(state_result, "state", {"imports": {}})
-	emit_structured_log(config, "state_load", "", "Sync state loaded", 0)
+	emit_structured_log(config, "state_load", "", "Sync state loaded", dict_get_or(config, "_timing_state_load_ms", 0))
 	if verbose {
 		println("Sync state loaded: " + to_string(len(keys(dict_get_or(state, "imports", {})))) + " previous imports tracked.")
 		println("")
@@ -1705,8 +1721,10 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 		println("Fetching provider artifacts from " + provider_id + since_msg + " (limit: " + to_string(dict_get_or(config, "limit", 25)) + ")...")
 	}
 
+	provider_fetch_start_ms := time()
 	result := provider_fetch_result(config, provider_id)
-	emit_structured_log(config, provider_log_step(provider_id), "", "Provider artifacts fetched", 0)
+	config["_timing_provider_fetch_ms"] := time() - provider_fetch_start_ms
+	emit_structured_log(config, provider_log_step(provider_id), "", "Provider artifacts fetched", dict_get_or(config, "_timing_provider_fetch_ms", 0))
 	if is_falseish(dict_get_or(result, "ok", false)) {
 		error_msg := dict_get_or(result, "error", "Unknown error")
 		report_payload := build_empty_report(config, "failed", dry_run, time() - run_started_ms)
@@ -1939,10 +1957,13 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 		imported_at := current_iso8601_utc()
 		artifact_metadata := dict_get_or(artifact, "metadata", {})
 		artifact_metadata["imported_at"] := imported_at
+		artifact_metadata["run_id"] := dict_get_or(config, "run_id", "")
+		artifact_metadata["totalrecall_version"] := TOTALRECALL_VERSION
 		artifact["metadata"] := artifact_metadata
 
 		note_result := {}
 		recreated_missing_reference := false
+		destination_write_start_ms := time()
 		if already_imported && force && existing_note_id != "" {
 			note_result := write_artifact_to_destination(config, destination_id, artifact, existing_note_id, true)
 			if is_falseish(dict_get_or(note_result, "ok", false)) && should_recreate_missing_destination_reference(destination_id, note_result) {
@@ -1955,6 +1976,7 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 		} else {
 			note_result := write_artifact_to_destination(config, destination_id, artifact, "", false)
 		}
+		config["_timing_destination_write_ms"] := dict_get_or(config, "_timing_destination_write_ms", 0) + (time() - destination_write_start_ms)
 
 		if is_trueish(dict_get_or(note_result, "ok", false)) {
 			note_id := dict_get_or(note_result, "note_id", "unknown")
@@ -1977,6 +1999,7 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 				emit_structured_log(config, "state_checkpoint", source_id, "Failed to checkpoint state", time() - write_start_ms)
 				command_fail_and_exit(config, command_name, "Failed to save sync state to " + dict_get_or(config, "state_path", ""), EXIT_WRITE, {})
 			}
+			config["_timing_state_checkpoint_ms"] := dict_get_or(config, "_timing_state_checkpoint_ms", 0) + (time() - write_start_ms)
 			if recreated_missing_reference {
 				emit_structured_log(config, "artifact_upsert", source_id, "Missing destination reference repaired with new note", 0)
 				require_audit_event(config, "artifact_recreated", {
@@ -2057,6 +2080,13 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 		"status": report_status,
 		"dry_run": dry_run,
 		"duration_ms": time() - run_started_ms,
+		"timings": {
+			"destination_preflight_ms": dict_get_or(config, "_timing_destination_preflight_ms", 0),
+			"state_load_ms": dict_get_or(config, "_timing_state_load_ms", 0),
+			"provider_fetch_ms": dict_get_or(config, "_timing_provider_fetch_ms", 0),
+			"destination_write_ms": dict_get_or(config, "_timing_destination_write_ms", 0),
+			"state_checkpoint_ms": dict_get_or(config, "_timing_state_checkpoint_ms", 0)
+		},
 		"counts": {
 			"fetched_artifacts": len(artifacts),
 			"imported": imported,

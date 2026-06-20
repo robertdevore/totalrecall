@@ -31,8 +31,8 @@ jobs:
       - name: Install Python test dependencies
         run: python3 -m pip install coverage
       - uses: dtolnay/rust-toolchain@stable
-      - name: Build Ruff runtime
-        run: scripts/setup_ruff_runtime.sh
+      - name: Build Kujo runtime
+        run: scripts/setup_kujo_runtime.sh
       - name: Run quality gate
         run: scripts/quality_gate.sh
       - name: Generate changelog draft

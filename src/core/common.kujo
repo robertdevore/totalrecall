@@ -1,7 +1,7 @@
 # TotalRecall — Common Utilities
 #
 # Truthy helpers and shared utility functions.
-# Ruff builtins like starts_with, contains, has_key, path_exists
+# Kujo builtins like starts_with, contains, has_key, path_exists
 # may return int-like values (0/1) instead of booleans in some contexts.
 
 export func is_trueish(value) {

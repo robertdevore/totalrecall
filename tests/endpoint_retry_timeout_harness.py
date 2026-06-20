@@ -14,7 +14,7 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_RUFF_BIN = Path.home() / "2026" / "ruff" / "target" / "release" / "ruff"
+DEFAULT_KUJO_BIN = Path.home() / "2026" / "Kujolang" / "kujo-repos" / "kujo" / "target" / "release" / "kujo"
 
 
 def find_free_port() -> int:
@@ -112,11 +112,11 @@ def write_config(path: Path, state_path: Path, port: int, extra_lines: list[str]
 	path.write_text("\n".join(base_lines + extra_lines) + "\n", encoding="utf-8")
 
 
-def run_totalrecall(ruff_bin: str, config_path: Path, dry_run: bool) -> subprocess.CompletedProcess[str]:
+def run_totalrecall(kujo_bin: str, config_path: Path, dry_run: bool) -> subprocess.CompletedProcess[str]:
 	cmd = [
-		ruff_bin,
+		kujo_bin,
 		"run",
-		str(REPO_ROOT / "src/main.ruff"),
+		str(REPO_ROOT / "src/main.kujo"),
 		"--",
 		"fathom",
 		"pull",
@@ -131,9 +131,9 @@ def run_totalrecall(ruff_bin: str, config_path: Path, dry_run: bool) -> subproce
 
 
 def main() -> int:
-	ruff_bin = os.environ.get("RUFF_BIN", str(DEFAULT_RUFF_BIN))
-	if not Path(ruff_bin).exists():
-		print(f"[FAIL] Ruff runtime not found: {ruff_bin}")
+	kujo_bin = os.environ.get("KUJO_BIN", str(DEFAULT_KUJO_BIN))
+	if not Path(kujo_bin).exists():
+		print(f"[FAIL] Kujo runtime not found: {kujo_bin}")
 		return 1
 
 	with tempfile.TemporaryDirectory(prefix="totalrecall-endpoint-config-") as tmp:
@@ -156,7 +156,7 @@ def main() -> int:
 		server_a = HarnessServer(port_a, mode="meetings_503")
 		server_a.start()
 		try:
-			result_a = run_totalrecall(ruff_bin, config_a, dry_run=True)
+			result_a = run_totalrecall(kujo_bin, config_a, dry_run=True)
 		finally:
 			server_a.stop()
 
@@ -182,7 +182,7 @@ def main() -> int:
 		server_b = HarnessServer(port_b, mode="notes_503")
 		server_b.start()
 		try:
-			result_b = run_totalrecall(ruff_bin, config_b, dry_run=False)
+			result_b = run_totalrecall(kujo_bin, config_b, dry_run=False)
 		finally:
 			server_b.stop()
 

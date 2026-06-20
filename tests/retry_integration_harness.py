@@ -20,7 +20,7 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_RUFF_BIN = Path.home() / "2026" / "ruff" / "target" / "release" / "ruff"
+DEFAULT_KUJO_BIN = Path.home() / "2026" / "Kujolang" / "kujo-repos" / "kujo" / "target" / "release" / "kujo"
 
 
 def find_free_port() -> int:
@@ -145,11 +145,11 @@ def write_config(config_path: Path, state_path: Path, port: int, retries: int, b
 	)
 
 
-def run_totalrecall(config_path: Path, ruff_bin: str) -> subprocess.CompletedProcess[str]:
+def run_totalrecall(config_path: Path, kujo_bin: str) -> subprocess.CompletedProcess[str]:
 	cmd = [
-		ruff_bin,
+		kujo_bin,
 		"run",
-		str(REPO_ROOT / "src/main.ruff"),
+		str(REPO_ROOT / "src/main.kujo"),
 		"--",
 		"fathom",
 		"pull",
@@ -167,7 +167,7 @@ def assert_contains(text: str, needle: str, context: str) -> None:
 		raise AssertionError(f"Expected '{needle}' in {context}.\nOutput:\n{text}")
 
 
-def case_status_retry(ruff_bin: str) -> None:
+def case_status_retry(kujo_bin: str) -> None:
 	with tempfile.TemporaryDirectory(prefix="totalrecall-retry-status-") as tmp:
 		tmp_path = Path(tmp)
 		config_path = tmp_path / ".totalrecall.local"
@@ -178,7 +178,7 @@ def case_status_retry(ruff_bin: str) -> None:
 		server = ScenarioServer(port=port, mode="status")
 		server.start()
 		try:
-			result = run_totalrecall(config_path, ruff_bin)
+			result = run_totalrecall(config_path, kujo_bin)
 		finally:
 			server.stop()
 
@@ -200,7 +200,7 @@ def case_status_retry(ruff_bin: str) -> None:
 
 
 
-def case_transport_retry(ruff_bin: str) -> None:
+def case_transport_retry(kujo_bin: str) -> None:
 	with tempfile.TemporaryDirectory(prefix="totalrecall-retry-transport-") as tmp:
 		tmp_path = Path(tmp)
 		config_path = tmp_path / ".totalrecall.local"
@@ -210,9 +210,9 @@ def case_transport_retry(ruff_bin: str) -> None:
 		write_config(config_path, state_path, port, retries=5, backoff_ms=100)
 
 		cmd = [
-			ruff_bin,
+			kujo_bin,
 			"run",
-			str(REPO_ROOT / "src/main.ruff"),
+			str(REPO_ROOT / "src/main.kujo"),
 			"--",
 			"fathom",
 			"pull",
@@ -244,17 +244,17 @@ def case_transport_retry(ruff_bin: str) -> None:
 
 
 def main() -> int:
-	ruff_bin = os.environ.get("RUFF_BIN", str(DEFAULT_RUFF_BIN))
-	if not Path(ruff_bin).exists():
-		print(f"[FAIL] Ruff runtime not found: {ruff_bin}")
+	kujo_bin = os.environ.get("KUJO_BIN", str(DEFAULT_KUJO_BIN))
+	if not Path(kujo_bin).exists():
+		print(f"[FAIL] Kujo runtime not found: {kujo_bin}")
 		return 1
 
 	print("[RUN] status retry scenario (429/503)")
-	case_status_retry(ruff_bin)
+	case_status_retry(kujo_bin)
 	print("[PASS] status retry scenario")
 
 	print("[RUN] transport retry scenario (delayed server startup)")
-	case_transport_retry(ruff_bin)
+	case_transport_retry(kujo_bin)
 	print("[PASS] transport retry scenario")
 
 	print("[PASS] All retry integration scenarios")

@@ -15,7 +15,7 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_RUFF_BIN = Path.home() / "2026" / "ruff" / "target" / "release" / "ruff"
+DEFAULT_KUJO_BIN = Path.home() / "2026" / "Kujolang" / "kujo-repos" / "kujo" / "target" / "release" / "kujo"
 
 
 def find_free_port() -> int:
@@ -115,11 +115,11 @@ def write_config(config_path: Path, state_path: Path, port: int) -> None:
 	)
 
 
-def run_totalrecall(config_path: Path, ruff_bin: str) -> subprocess.CompletedProcess[str]:
+def run_totalrecall(config_path: Path, kujo_bin: str) -> subprocess.CompletedProcess[str]:
 	cmd = [
-		ruff_bin,
+		kujo_bin,
 		"run",
-		str(REPO_ROOT / "src/main.ruff"),
+		str(REPO_ROOT / "src/main.kujo"),
 		"--",
 		"fathom",
 		"pull",
@@ -135,9 +135,9 @@ def run_totalrecall(config_path: Path, ruff_bin: str) -> subprocess.CompletedPro
 
 
 def main() -> int:
-	ruff_bin = os.environ.get("RUFF_BIN", str(DEFAULT_RUFF_BIN))
-	if not Path(ruff_bin).exists():
-		print(f"[FAIL] Ruff runtime not found: {ruff_bin}")
+	kujo_bin = os.environ.get("KUJO_BIN", str(DEFAULT_KUJO_BIN))
+	if not Path(kujo_bin).exists():
+		print(f"[FAIL] Kujo runtime not found: {kujo_bin}")
 		return 1
 
 	with tempfile.TemporaryDirectory(prefix="totalrecall-transcript-workers-") as tmp:
@@ -150,7 +150,7 @@ def main() -> int:
 		server = TranscriptWorkerServer(port=port)
 		server.start()
 		try:
-			result = run_totalrecall(config_path, ruff_bin)
+			result = run_totalrecall(config_path, kujo_bin)
 		finally:
 			server.stop()
 

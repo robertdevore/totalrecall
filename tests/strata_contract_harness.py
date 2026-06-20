@@ -14,7 +14,7 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_RUFF_BIN = Path.home() / "2026" / "ruff" / "target" / "release" / "ruff"
+DEFAULT_KUJO_BIN = Path.home() / "2026" / "Kujolang" / "kujo-repos" / "kujo" / "target" / "release" / "kujo"
 
 
 def find_free_port() -> int:
@@ -106,8 +106,8 @@ def write_config(path: Path, state_path: Path, port: int) -> None:
 	path.chmod(0o600)
 
 
-def run_command(ruff_bin: str, *args: str) -> subprocess.CompletedProcess[str]:
-	cmd = [ruff_bin, "run", str(REPO_ROOT / "src/main.ruff"), "--", *args]
+def run_command(kujo_bin: str, *args: str) -> subprocess.CompletedProcess[str]:
+	cmd = [kujo_bin, "run", str(REPO_ROOT / "src/main.kujo"), "--", *args]
 	return subprocess.run(cmd, cwd=str(REPO_ROOT), capture_output=True, text=True)
 
 
@@ -118,7 +118,7 @@ def parse_json_stdout(result: subprocess.CompletedProcess[str]) -> dict:
 	return payload
 
 
-def run_pull_scenario(ruff_bin: str, mode: str) -> None:
+def run_pull_scenario(kujo_bin: str, mode: str) -> None:
 	with tempfile.TemporaryDirectory(prefix=f"totalrecall-strata-{mode}-") as tmp:
 		tmp_path = Path(tmp)
 		port = find_free_port()
@@ -130,7 +130,7 @@ def run_pull_scenario(ruff_bin: str, mode: str) -> None:
 		server.start()
 		try:
 			result = run_command(
-				ruff_bin,
+				kujo_bin,
 				"fathom",
 				"pull",
 				"--config",
@@ -150,7 +150,7 @@ def run_pull_scenario(ruff_bin: str, mode: str) -> None:
 			raise AssertionError(f"Expected one imported artifact for {mode}: {payload}")
 
 
-def run_health_scenario(ruff_bin: str, mode: str, expected_fragment: str) -> None:
+def run_health_scenario(kujo_bin: str, mode: str, expected_fragment: str) -> None:
 	with tempfile.TemporaryDirectory(prefix=f"totalrecall-health-{mode}-") as tmp:
 		tmp_path = Path(tmp)
 		port = find_free_port()
@@ -162,7 +162,7 @@ def run_health_scenario(ruff_bin: str, mode: str, expected_fragment: str) -> Non
 		server.start()
 		try:
 			result = run_command(
-				ruff_bin,
+				kujo_bin,
 				"doctor",
 				"--config",
 				str(config_path),
@@ -183,15 +183,15 @@ def run_health_scenario(ruff_bin: str, mode: str, expected_fragment: str) -> Non
 
 
 def main() -> int:
-	ruff_bin = os.environ.get("RUFF_BIN", str(DEFAULT_RUFF_BIN))
-	if not Path(ruff_bin).exists():
-		print(f"[FAIL] Ruff runtime not found: {ruff_bin}")
+	kujo_bin = os.environ.get("KUJO_BIN", str(DEFAULT_KUJO_BIN))
+	if not Path(kujo_bin).exists():
+		print(f"[FAIL] Kujo runtime not found: {kujo_bin}")
 		return 1
 
-	run_pull_scenario(ruff_bin, "top_level_id")
-	run_pull_scenario(ruff_bin, "nested_note")
-	run_health_scenario(ruff_bin, "health_401", "STRATA_API_TOKEN")
-	run_health_scenario(ruff_bin, "health_404", "STRATA_API_BASE_URL")
+	run_pull_scenario(kujo_bin, "top_level_id")
+	run_pull_scenario(kujo_bin, "nested_note")
+	run_health_scenario(kujo_bin, "health_401", "STRATA_API_TOKEN")
+	run_health_scenario(kujo_bin, "health_404", "STRATA_API_BASE_URL")
 	print("[PASS] strata response contract scenarios")
 	return 0
 

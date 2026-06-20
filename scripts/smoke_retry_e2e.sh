@@ -3,7 +3,7 @@ set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOTALRECALL_DIR="$(dirname "$SCRIPT_DIR")"
-RUFF_BIN="${RUFF_BIN:-$HOME/2026/ruff/target/release/ruff}"
+KUJO_BIN="${KUJO_BIN:-$HOME/2026/Kujolang/kujo-repos/kujo/target/release/kujo}"
 
 TMP_DIR="$(mktemp -d /tmp/totalrecall_retry_e2e.XXXXXX)"
 SERVER_SCRIPT="$TMP_DIR/mock_servers.py"
@@ -233,7 +233,7 @@ TOTALRECALL_RETRY_BACKOFF_MS=20
 EOF
 
 set +e
-"$RUFF_BIN" run "$TOTALRECALL_DIR/src/main.ruff" -- fathom pull --config "$CONFIG_PATH" --limit 1 --verbose >"$RUN_OUTPUT" 2>&1
+"$KUJO_BIN" run "$TOTALRECALL_DIR/src/main.kujo" -- fathom pull --config "$CONFIG_PATH" --limit 1 --verbose >"$RUN_OUTPUT" 2>&1
 RUN_EXIT="$?"
 set -e
 

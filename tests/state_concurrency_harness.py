@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, urlparse
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_RUFF_BIN = Path.home() / "2026" / "ruff" / "target" / "release" / "ruff"
+DEFAULT_KUJO_BIN = Path.home() / "2026" / "Kujolang" / "kujo-repos" / "kujo" / "target" / "release" / "kujo"
 
 
 def find_free_port() -> int:
@@ -123,11 +123,11 @@ def write_config(config_path: Path, state_path: Path, port: int) -> None:
 	)
 
 
-def build_cmd(ruff_bin: str, config_path: Path, since: str) -> list[str]:
+def build_cmd(kujo_bin: str, config_path: Path, since: str) -> list[str]:
 	return [
-		ruff_bin,
+		kujo_bin,
 		"run",
-		str(REPO_ROOT / "src/main.ruff"),
+		str(REPO_ROOT / "src/main.kujo"),
 		"--",
 		"fathom",
 		"pull",
@@ -141,9 +141,9 @@ def build_cmd(ruff_bin: str, config_path: Path, since: str) -> list[str]:
 
 
 def main() -> int:
-	ruff_bin = os.environ.get("RUFF_BIN", str(DEFAULT_RUFF_BIN))
-	if not Path(ruff_bin).exists():
-		print(f"[FAIL] Ruff runtime not found: {ruff_bin}")
+	kujo_bin = os.environ.get("KUJO_BIN", str(DEFAULT_KUJO_BIN))
+	if not Path(kujo_bin).exists():
+		print(f"[FAIL] Kujo runtime not found: {kujo_bin}")
 		return 1
 
 	with tempfile.TemporaryDirectory(prefix="totalrecall-state-concurrency-") as tmp:
@@ -157,8 +157,8 @@ def main() -> int:
 		server = ConcurrencyServer(port=port)
 		server.start()
 		try:
-			cmd_a = build_cmd(ruff_bin, config_path, "2026-06-01")
-			cmd_b = build_cmd(ruff_bin, config_path, "2026-06-02")
+			cmd_a = build_cmd(kujo_bin, config_path, "2026-06-01")
+			cmd_b = build_cmd(kujo_bin, config_path, "2026-06-02")
 
 			proc_a = subprocess.Popen(cmd_a, cwd=str(REPO_ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
 			proc_b = subprocess.Popen(cmd_b, cwd=str(REPO_ROOT), stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)

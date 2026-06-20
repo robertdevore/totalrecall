@@ -15,7 +15,7 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_RUFF_BIN = Path.home() / "2026" / "ruff" / "target" / "release" / "ruff"
+DEFAULT_KUJO_BIN = Path.home() / "2026" / "Kujolang" / "kujo-repos" / "kujo" / "target" / "release" / "kujo"
 
 
 def parse_sizes(raw: str) -> list[int]:
@@ -41,7 +41,7 @@ def write_fixture(path: Path, count: int) -> None:
 	path.write_text(json.dumps({"conversations": conversations}), encoding="utf-8")
 
 
-def run_one(ruff_bin: str, size: int, tmp_path: Path, write_outputs: bool) -> dict:
+def run_one(kujo_bin: str, size: int, tmp_path: Path, write_outputs: bool) -> dict:
 	fixture = tmp_path / f"chat-{size}.json"
 	output_dir = tmp_path / f"index-{size}"
 	state_path = tmp_path / f"state-{size}.json"
@@ -62,9 +62,9 @@ def run_one(ruff_bin: str, size: int, tmp_path: Path, write_outputs: bool) -> di
 		encoding="utf-8",
 	)
 	cmd = [
-		ruff_bin,
+		kujo_bin,
 		"run",
-		str(REPO_ROOT / "src/main.ruff"),
+		str(REPO_ROOT / "src/main.kujo"),
 		"--",
 		"chat-export",
 		"import",
@@ -109,16 +109,16 @@ def main() -> int:
 	parser.add_argument("--json", action="store_true", help="Print machine-readable JSON.")
 	args = parser.parse_args()
 
-	ruff_bin = os.environ.get("RUFF_BIN", str(DEFAULT_RUFF_BIN))
-	if not Path(ruff_bin).exists():
-		print(f"[FAIL] Ruff runtime not found: {ruff_bin}")
+	kujo_bin = os.environ.get("KUJO_BIN", str(DEFAULT_KUJO_BIN))
+	if not Path(kujo_bin).exists():
+		print(f"[FAIL] Kujo runtime not found: {kujo_bin}")
 		return 1
 
 	results = []
 	with tempfile.TemporaryDirectory(prefix="totalrecall-benchmark-") as tmp:
 		tmp_path = Path(tmp)
 		for size in parse_sizes(args.sizes):
-			results.append(run_one(ruff_bin, size, tmp_path, args.write))
+			results.append(run_one(kujo_bin, size, tmp_path, args.write))
 
 	if args.json:
 		print(json.dumps({"ok": True, "benchmarks": results}, indent=2))

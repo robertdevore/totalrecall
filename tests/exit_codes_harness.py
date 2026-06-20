@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic checks for src/main.ruff exit-code classes."""
+"""Deterministic checks for src/main.kujo exit-code classes."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_RUFF_BIN = Path.home() / "2026" / "ruff" / "target" / "release" / "ruff"
+DEFAULT_KUJO_BIN = Path.home() / "2026" / "Kujolang" / "kujo-repos" / "kujo" / "target" / "release" / "kujo"
 
 
 def find_free_port() -> int:
@@ -90,11 +90,11 @@ class Server:
 		self._thread.join(timeout=2.0)
 
 
-def run_totalrecall(ruff_bin: str, config_path: Path, extra_args: list[str] | None = None) -> subprocess.CompletedProcess[str]:
+def run_totalrecall(kujo_bin: str, config_path: Path, extra_args: list[str] | None = None) -> subprocess.CompletedProcess[str]:
 	cmd = [
-		ruff_bin,
+		kujo_bin,
 		"run",
-		str(REPO_ROOT / "src/main.ruff"),
+		str(REPO_ROOT / "src/main.kujo"),
 		"--",
 		"fathom",
 		"pull",
@@ -118,9 +118,9 @@ def assert_exit_code(actual: int, expected: int, label: str, stdout: str, stderr
 
 
 def main() -> int:
-	ruff_bin = os.environ.get("RUFF_BIN", str(DEFAULT_RUFF_BIN))
-	if not Path(ruff_bin).exists():
-		print(f"[FAIL] Ruff runtime not found: {ruff_bin}")
+	kujo_bin = os.environ.get("KUJO_BIN", str(DEFAULT_KUJO_BIN))
+	if not Path(kujo_bin).exists():
+		print(f"[FAIL] Kujo runtime not found: {kujo_bin}")
 		return 1
 
 	with tempfile.TemporaryDirectory(prefix="totalrecall-exit-codes-") as tmp:
@@ -129,7 +129,7 @@ def main() -> int:
 		# Config failure -> 2
 		config_fail = tmp_path / "config_missing_key.local"
 		write_config(config_fail, ["STRATA_API_BASE_URL=http://127.0.0.1:3999"])
-		result = run_totalrecall(ruff_bin, config_fail, ["--dry-run"])
+		result = run_totalrecall(kujo_bin, config_fail, ["--dry-run"])
 		assert_exit_code(result.returncode, 2, "config failure", result.stdout, result.stderr)
 
 		# Network failure (Strata health unreachable) -> 3
@@ -142,7 +142,7 @@ def main() -> int:
 				f"TOTALRECALL_STATE_PATH={tmp_path / 'network_state.json'}",
 			],
 		)
-		result = run_totalrecall(ruff_bin, config_network)
+		result = run_totalrecall(kujo_bin, config_network)
 		assert_exit_code(result.returncode, 3, "network failure", result.stdout, result.stderr)
 
 		# Parse failure (invalid Fathom JSON) -> 4
@@ -160,7 +160,7 @@ def main() -> int:
 					f"TOTALRECALL_STATE_PATH={tmp_path / 'parse_state.json'}",
 				],
 			)
-			result = run_totalrecall(ruff_bin, config_parse, ["--dry-run"])
+			result = run_totalrecall(kujo_bin, config_parse, ["--dry-run"])
 		finally:
 			parse_server.stop()
 		assert_exit_code(result.returncode, 4, "parse failure", result.stdout, result.stderr)
@@ -182,7 +182,7 @@ def main() -> int:
 					f"TOTALRECALL_STATE_PATH={state_dir}",
 				],
 			)
-			result = run_totalrecall(ruff_bin, config_write)
+			result = run_totalrecall(kujo_bin, config_write)
 		finally:
 			write_server.stop()
 		assert_exit_code(result.returncode, 5, "write failure", result.stdout, result.stderr)

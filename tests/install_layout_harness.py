@@ -12,13 +12,13 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_RUFF_BIN = Path.home() / "2026" / "ruff" / "target" / "release" / "ruff"
+DEFAULT_KUJO_BIN = Path.home() / "2026" / "Kujolang" / "kujo-repos" / "kujo" / "target" / "release" / "kujo"
 
 
 def ignore_repo_noise(_dir: str, names: list[str]) -> set[str]:
 	ignored = {
 		".git",
-		".ruff_cache",
+		".kujo_cache",
 		".coverage",
 		"artifacts",
 		".totalrecall.local",
@@ -32,19 +32,19 @@ def run(cmd: list[str], cwd: Path) -> subprocess.CompletedProcess[str]:
 
 
 def main() -> int:
-	ruff_bin = os.environ.get("RUFF_BIN", str(DEFAULT_RUFF_BIN))
-	if not Path(ruff_bin).exists():
-		print(f"[FAIL] Ruff runtime not found: {ruff_bin}")
+	kujo_bin = os.environ.get("KUJO_BIN", str(DEFAULT_KUJO_BIN))
+	if not Path(kujo_bin).exists():
+		print(f"[FAIL] Kujo runtime not found: {kujo_bin}")
 		return 1
 
 	with tempfile.TemporaryDirectory(prefix="totalrecall-install-layout-") as tmp:
 		install_root = Path(tmp) / "totalrecall"
 		shutil.copytree(REPO_ROOT, install_root, ignore=ignore_repo_noise)
 
-		if (install_root / "main.ruff").exists():
-			raise AssertionError("Deprecated root main.ruff should not exist in install copy.")
-		if not (install_root / "src" / "main.ruff").exists():
-			raise AssertionError("Expected src/main.ruff in install copy.")
+		if (install_root / "main.kujo").exists():
+			raise AssertionError("Deprecated root main.kujo should not exist in install copy.")
+		if not (install_root / "src" / "main.kujo").exists():
+			raise AssertionError("Expected src/main.kujo in install copy.")
 		if not (install_root / "scripts" / "totalrecall").exists():
 			raise AssertionError("Expected scripts/totalrecall wrapper in install copy.")
 

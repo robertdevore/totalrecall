@@ -35,9 +35,9 @@ jobs:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-            ~/2026/ruff/target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('scripts/setup_ruff_runtime.sh') }}
-      - name: Build Ruff runtime
-        run: scripts/setup_ruff_runtime.sh
+            ~/2026/Kujolang/kujo-repos/kujo/target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('scripts/setup_kujo_runtime.sh') }}
+      - name: Build Kujo runtime
+        run: scripts/setup_kujo_runtime.sh
       - name: Run quality gate
         run: scripts/quality_gate.sh

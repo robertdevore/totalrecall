@@ -1,6 +1,6 @@
 # TotalRecall — CLI Entry Point
 #
-# Usage: ruff run src/main.ruff -- fathom pull [options]
+# Usage: kujo run src/main.kujo -- fathom pull [options]
 #
 # See README.md for full documentation.
 

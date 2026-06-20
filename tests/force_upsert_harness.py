@@ -14,7 +14,7 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_RUFF_BIN = Path.home() / "2026" / "ruff" / "target" / "release" / "ruff"
+DEFAULT_KUJO_BIN = Path.home() / "2026" / "Kujolang" / "kujo-repos" / "kujo" / "target" / "release" / "kujo"
 
 
 def find_free_port() -> int:
@@ -135,11 +135,11 @@ def write_config(config_path: Path, state_path: Path, port: int) -> None:
 	)
 
 
-def run_totalrecall(config_path: Path, ruff_bin: str, force: bool) -> subprocess.CompletedProcess[str]:
+def run_totalrecall(config_path: Path, kujo_bin: str, force: bool) -> subprocess.CompletedProcess[str]:
 	cmd = [
-		ruff_bin,
+		kujo_bin,
 		"run",
-		str(REPO_ROOT / "src/main.ruff"),
+		str(REPO_ROOT / "src/main.kujo"),
 		"--",
 		"fathom",
 		"pull",
@@ -159,9 +159,9 @@ def assert_contains(text: str, needle: str, context: str) -> None:
 
 
 def main() -> int:
-	ruff_bin = os.environ.get("RUFF_BIN", str(DEFAULT_RUFF_BIN))
-	if not Path(ruff_bin).exists():
-		print(f"[FAIL] Ruff runtime not found: {ruff_bin}")
+	kujo_bin = os.environ.get("KUJO_BIN", str(DEFAULT_KUJO_BIN))
+	if not Path(kujo_bin).exists():
+		print(f"[FAIL] Kujo runtime not found: {kujo_bin}")
 		return 1
 
 	with tempfile.TemporaryDirectory(prefix="totalrecall-upsert-") as tmp:
@@ -175,8 +175,8 @@ def main() -> int:
 		server = UpsertServer(port=port)
 		server.start()
 		try:
-			first = run_totalrecall(config_path, ruff_bin, force=False)
-			second = run_totalrecall(config_path, ruff_bin, force=True)
+			first = run_totalrecall(config_path, kujo_bin, force=False)
+			second = run_totalrecall(config_path, kujo_bin, force=True)
 		finally:
 			server.stop()
 
@@ -205,11 +205,11 @@ def main() -> int:
 		server = UpsertServer(port=port, recreate_mode=True)
 		server.start()
 		try:
-			first = run_totalrecall(config_path, ruff_bin, force=False)
+			first = run_totalrecall(config_path, kujo_bin, force=False)
 			state = json.loads(state_path.read_text(encoding="utf-8"))
 			state["imports"]["fathom:rec_upsert_1"]["note_id"] = "note_missing"
 			state_path.write_text(json.dumps(state), encoding="utf-8")
-			second = run_totalrecall(config_path, ruff_bin, force=True)
+			second = run_totalrecall(config_path, kujo_bin, force=True)
 		finally:
 			server.stop()
 

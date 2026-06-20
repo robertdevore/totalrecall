@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-RUFF_RUNTIME_DIR="${RUFF_RUNTIME_DIR:-$HOME/2026/ruff}"
-RUFF_REPO_URL="${RUFF_REPO_URL:-https://github.com/rufflang/ruff.git}"
-RUFF_BIN="$RUFF_RUNTIME_DIR/target/release/ruff"
+KUJO_RUNTIME_DIR="${KUJO_RUNTIME_DIR:-$HOME/2026/Kujolang/kujo-repos/kujo}"
+KUJO_REPO_URL="${KUJO_REPO_URL:-https://github.com/kujolang/kujo.git}"
+KUJO_BIN="$KUJO_RUNTIME_DIR/target/release/kujo"
 
-if [[ -x "$RUFF_BIN" ]]; then
-  echo "$RUFF_BIN"
+if [[ -x "$KUJO_BIN" ]]; then
+  echo "$KUJO_BIN"
   exit 0
 fi
 
-mkdir -p "$(dirname "$RUFF_RUNTIME_DIR")"
-if [[ ! -d "$RUFF_RUNTIME_DIR/.git" ]]; then
-  git clone --depth 1 "$RUFF_REPO_URL" "$RUFF_RUNTIME_DIR"
+mkdir -p "$(dirname "$KUJO_RUNTIME_DIR")"
+if [[ ! -d "$KUJO_RUNTIME_DIR/.git" ]]; then
+  git clone --depth 1 "$KUJO_REPO_URL" "$KUJO_RUNTIME_DIR"
 fi
 
 (
-  cd "$RUFF_RUNTIME_DIR"
+  cd "$KUJO_RUNTIME_DIR"
   cargo build --release
 )
 
-echo "$RUFF_BIN"
+echo "$KUJO_BIN"

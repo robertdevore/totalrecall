@@ -4,13 +4,13 @@
 # Sync state (local paths — never commit)
 .totalrecall-state.json
 
-# Ruff lockfile (generated)
-ruff.lock
+# Kujo lockfile (generated)
+kujo.lock
 
-# Ruff cache (generated)
-.ruff_cache/
+# Kujo cache (generated)
+.kujo_cache/
 
-# Ruff test snapshots (generated)
+# Kujo test snapshots (generated)
 tests/*.out
 
 # Python cache from integration harness

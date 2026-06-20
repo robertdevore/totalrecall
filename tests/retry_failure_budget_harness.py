@@ -14,7 +14,7 @@ from pathlib import Path
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_RUFF_BIN = Path.home() / "2026" / "ruff" / "target" / "release" / "ruff"
+DEFAULT_KUJO_BIN = Path.home() / "2026" / "Kujolang" / "kujo-repos" / "kujo" / "target" / "release" / "kujo"
 
 
 def find_free_port() -> int:
@@ -88,11 +88,11 @@ def write_config(path: Path, state_path: Path, fathom_base: str, retry_attempts:
 	)
 
 
-def run_totalrecall(ruff_bin: str, config_path: Path) -> subprocess.CompletedProcess[str]:
+def run_totalrecall(kujo_bin: str, config_path: Path) -> subprocess.CompletedProcess[str]:
 	cmd = [
-		ruff_bin,
+		kujo_bin,
 		"run",
-		str(REPO_ROOT / "src/main.ruff"),
+		str(REPO_ROOT / "src/main.kujo"),
 		"--",
 		"fathom",
 		"pull",
@@ -110,7 +110,7 @@ def assert_exit(actual: int, expected: int, label: str, stdout: str, stderr: str
 		raise AssertionError(f"{label}: expected exit {expected}, got {actual}.\nSTDOUT:\n{stdout}\nSTDERR:\n{stderr}")
 
 
-def scenario_status_budget(ruff_bin: str, tmp_path: Path, mode: str, expected_calls: int) -> None:
+def scenario_status_budget(kujo_bin: str, tmp_path: Path, mode: str, expected_calls: int) -> None:
 	port = find_free_port()
 	state_path = tmp_path / f"state_{mode}.json"
 	config_path = tmp_path / f"config_{mode}.local"
@@ -119,7 +119,7 @@ def scenario_status_budget(ruff_bin: str, tmp_path: Path, mode: str, expected_ca
 	server = BudgetServer(port=port, mode=mode)
 	server.start()
 	try:
-		result = run_totalrecall(ruff_bin, config_path)
+		result = run_totalrecall(kujo_bin, config_path)
 	finally:
 		server.stop()
 
@@ -128,26 +128,26 @@ def scenario_status_budget(ruff_bin: str, tmp_path: Path, mode: str, expected_ca
 		raise AssertionError(f"{mode} retry budget mismatch: expected {expected_calls} /meetings attempts, got {server.meetings_calls}")
 
 
-def scenario_connection_refused_budget(ruff_bin: str, tmp_path: Path) -> None:
+def scenario_connection_refused_budget(kujo_bin: str, tmp_path: Path) -> None:
 	unused_port = find_free_port()
 	state_path = tmp_path / "state_conn_refused.json"
 	config_path = tmp_path / "config_conn_refused.local"
 	write_config(config_path, state_path, f"http://127.0.0.1:{unused_port}/external/v1", retry_attempts=3)
-	result = run_totalrecall(ruff_bin, config_path)
+	result = run_totalrecall(kujo_bin, config_path)
 	assert_exit(result.returncode, 3, "connection refused failure", result.stdout, result.stderr)
 
 
 def main() -> int:
-	ruff_bin = os.environ.get("RUFF_BIN", str(DEFAULT_RUFF_BIN))
-	if not Path(ruff_bin).exists():
-		print(f"[FAIL] Ruff runtime not found: {ruff_bin}")
+	kujo_bin = os.environ.get("KUJO_BIN", str(DEFAULT_KUJO_BIN))
+	if not Path(kujo_bin).exists():
+		print(f"[FAIL] Kujo runtime not found: {kujo_bin}")
 		return 1
 
 	with tempfile.TemporaryDirectory(prefix="totalrecall-retry-budget-") as tmp:
 		tmp_path = Path(tmp)
-		scenario_status_budget(ruff_bin, tmp_path, mode="503", expected_calls=3)
-		scenario_status_budget(ruff_bin, tmp_path, mode="429", expected_calls=2)
-		scenario_connection_refused_budget(ruff_bin, tmp_path)
+		scenario_status_budget(kujo_bin, tmp_path, mode="503", expected_calls=3)
+		scenario_status_budget(kujo_bin, tmp_path, mode="429", expected_calls=2)
+		scenario_connection_refused_budget(kujo_bin, tmp_path)
 		print("[PASS] retry failure budget scenarios")
 		return 0
 

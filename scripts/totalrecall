@@ -9,23 +9,23 @@ set -euo pipefail
 #   totalrecall fathom pull [options]
 #   totalrecall --help
 #
-# This wrapper invokes the Ruff runtime to execute src/main.ruff.
+# This wrapper invokes the Kujo runtime to execute src/main.kujo.
 # =============================================================================
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 TOTALRECALL_DIR="$(dirname "$SCRIPT_DIR")"
-MAIN_RUFF="$TOTALRECALL_DIR/src/main.ruff"
+MAIN_KUJO="$TOTALRECALL_DIR/src/main.kujo"
 
-# Resolve ruff binary
-RUFF_BIN="${RUFF_BIN:-$HOME/2026/ruff/target/release/ruff}"
+# Resolve kujo binary
+KUJO_BIN="${KUJO_BIN:-$HOME/2026/Kujolang/kujo-repos/kujo/target/release/kujo}"
 
-# Check if src/main.ruff exists
-if [[ ! -f "$MAIN_RUFF" ]]; then
-	echo "Error: src/main.ruff not found at $MAIN_RUFF"
+# Check if src/main.kujo exists
+if [[ ! -f "$MAIN_KUJO" ]]; then
+	echo "Error: src/main.kujo not found at $MAIN_KUJO"
 	echo "Make sure TotalRecall is installed correctly."
 	exit 1
 fi
 
 # Build the command
-# Pass all arguments through to the Ruff script
-exec "$RUFF_BIN" run "$MAIN_RUFF" -- "$@"
+# Pass all arguments through to the Kujo script
+exec "$KUJO_BIN" run "$MAIN_KUJO" -- "$@"

@@ -8,6 +8,7 @@ from src.core.common import is_trueish, is_falseish, dict_get_or, str_contains, 
 from src.core.config import load_config, validate_pipeline_config, mask_api_key
 from src.core.artifact import import_key, format_artifact_note_body, new_artifact
 from src.core.sync_state import load_state_result, save_state_with_lock_and_crypto_options, is_imported, record_import
+from src.core.redaction import redact_sensitive_text, redact_sensitive_value
 from src.providers.fathom import pull_meetings
 from src.providers.chat_export import pull_chat_exports
 from src.providers.github_activity import pull_github_activity
@@ -517,17 +518,17 @@ func emit_structured_log(config, step, source_id, message, duration_ms) {
 		"source_id": source_id,
 		"step": step,
 		"duration_ms": dur,
-		"message": message
+		"message": redact_sensitive_text(message, config)
 	}))
 }
 
-func write_report_json(report_path, report_payload) {
+func write_report_json(config, report_path, report_payload) {
 	if report_path == "" {
 		return true
 	}
 
 	try {
-		write_file(report_path, to_json(report_payload), true)
+		write_file(report_path, to_json(redact_sensitive_value(report_payload, config)), true)
 		return true
 	} except err {
 		return false
@@ -535,25 +536,27 @@ func write_report_json(report_path, report_payload) {
 }
 
 func command_fail_and_exit(config, command_name, message, exit_code, extra_payload) {
+	safe_message := redact_sensitive_text(message, config)
 	if output_is_json(config) {
 		payload := {
 			"command": command_name,
 			"ok": false,
 			"exit_code": exit_code,
-			"error": message
+			"error": safe_message
 		}
 		if type(extra_payload) == "dict" {
-			payload_keys := keys(extra_payload)
+			safe_extra_payload := redact_sensitive_value(extra_payload, config)
+			payload_keys := keys(safe_extra_payload)
 			i := 0
 			while i < len(payload_keys) {
 				key := payload_keys[i]
-				payload[key] := dict_get_or(extra_payload, key, null)
+				payload[key] := dict_get_or(safe_extra_payload, key, null)
 				i := i + 1
 			}
 		}
 		println(to_json(payload))
 	} else {
-		println("Error: " + message)
+		println("Error: " + safe_message)
 	}
 	exit(exit_code)
 }
@@ -564,7 +567,7 @@ func require_audit_event(config, event_type, event_fields) {
 		return true
 	}
 
-	ok := append_audit_event(path, event_type, event_fields)
+	ok := append_audit_event(path, event_type, redact_sensitive_value(event_fields, config))
 	if is_falseish(ok) {
 		command_fail_and_exit(config, dict_get_or(config, "command", ""), "Failed to append audit log event to " + path, EXIT_WRITE, {})
 	}
@@ -1355,14 +1358,17 @@ func run_diagnostics_command(config, cli_args, command_name) {
 		"warning_count": len(warnings)
 	})
 
+	safe_payload := redact_sensitive_value(payload, output_config)
+	safe_checks := dict_get_or(safe_payload, "checks", checks)
+
 	if output_is_json(output_config) {
-		println(to_json(payload))
+		println(to_json(safe_payload))
 	} else {
 		println("TotalRecall " + command_name)
 		println("")
 		i := 0
-		while i < len(checks) {
-			check := checks[i]
+		while i < len(safe_checks) {
+			check := safe_checks[i]
 			println("[" + render_status_label(dict_get_or(check, "status", "skipped")) + "] " + dict_get_or(check, "name", "check") + ": " + dict_get_or(check, "message", ""))
 			i := i + 1
 		}
@@ -1697,7 +1703,7 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 			"category": classify_failure_category(error_msg),
 			"error": error_msg
 		}]
-		if is_falseish(write_report_json(dict_get_or(config, "report_json_path", ""), report_payload)) {
+		if is_falseish(write_report_json(config, dict_get_or(config, "report_json_path", ""), report_payload)) {
 			command_fail_and_exit(config, command_name, "Failed to write run report JSON.", EXIT_WRITE, {})
 		}
 		require_audit_event(config, "run_failed", {
@@ -1720,7 +1726,7 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 		report_payload["provider"] := provider_id
 		report_payload["destination"] := destination_id
 		report_payload["counts"]["missing_transcripts"] := missing_transcripts
-		if is_falseish(write_report_json(dict_get_or(config, "report_json_path", ""), report_payload)) {
+		if is_falseish(write_report_json(config, dict_get_or(config, "report_json_path", ""), report_payload)) {
 			command_fail_and_exit(config, command_name, "Failed to write run report JSON.", EXIT_WRITE, {})
 		}
 		require_audit_event(config, "run_completed", {
@@ -1733,7 +1739,7 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 			"failed": 0
 		})
 		if output_is_json(config) {
-			println(to_json(report_payload))
+			println(to_json(redact_sensitive_value(report_payload, config)))
 		} else {
 			println("No meetings found.")
 		}
@@ -1995,7 +2001,7 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 			category := classify_failure_category(err)
 			failure_exit_code := classify_error_exit_code(err, EXIT_WRITE)
 			if output_is_json(config) == false {
-				println("  FAILED: " + title + " — " + err)
+				println("  FAILED: " + title + " — " + redact_sensitive_text(err, config))
 			}
 			failed_items := push(failed_items, {
 				"source_id": source_id,
@@ -2058,12 +2064,12 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 		"stopped_reason": stopped_reason
 	}
 
-	if is_falseish(write_report_json(dict_get_or(config, "report_json_path", ""), report_payload)) {
+	if is_falseish(write_report_json(config, dict_get_or(config, "report_json_path", ""), report_payload)) {
 		command_fail_and_exit(config, command_name, "Failed to write run report JSON.", EXIT_WRITE, {})
 	}
 
 	if output_is_json(config) {
-		println(to_json(report_payload))
+		println(to_json(redact_sensitive_value(report_payload, config)))
 	} else if dry_run {
 		println("")
 		println("TotalRecall dry run. No notes were created.")

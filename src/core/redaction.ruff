@@ -1,0 +1,88 @@
+# TotalRecall — Redaction Helpers
+#
+# Centralizes defensive masking for logs, reports, audit events, and errors.
+
+from src.core.common import dict_get_or, str_contains
+
+func secret_key_name(raw_key) {
+	key := lower(trim(to_string(raw_key)))
+	return str_contains(key, "api_key") ||
+		str_contains(key, "token") ||
+		str_contains(key, "secret") ||
+		str_contains(key, "password") ||
+		str_contains(key, "authorization") ||
+		str_contains(key, "encryption_key")
+}
+
+export func redact_secret_literal(raw_secret) {
+	secret := trim(to_string(raw_secret))
+	if secret == "" {
+		return ""
+	}
+	if len(secret) <= 8 {
+		return "[REDACTED]"
+	}
+	return substring(secret, 0, 4) + "...[REDACTED]..." + substring(secret, len(secret) - 4, len(secret))
+}
+
+func redact_literal(text, secret) {
+	raw_secret := trim(to_string(secret))
+	if raw_secret == "" {
+		return text
+	}
+	return replace(text, raw_secret, redact_secret_literal(raw_secret))
+}
+
+export func redact_sensitive_text(raw_text, config) {
+	text := to_string(raw_text)
+	if type(config) == "dict" {
+		keys_to_check := [
+			"fathom_api_key",
+			"strata_api_token",
+			"state_encryption_key",
+			"FATHOM_API_KEY",
+			"STRATA_API_TOKEN",
+			"TOTALRECALL_STATE_ENCRYPTION_KEY"
+		]
+		i := 0
+		while i < len(keys_to_check) {
+			key := keys_to_check[i]
+			if has_key(config, key) == 1 {
+				text := redact_literal(text, dict_get_or(config, key, ""))
+			}
+			i := i + 1
+		}
+	}
+	return text
+}
+
+export func redact_sensitive_value(value, config) {
+	if type(value) == "string" {
+		return redact_sensitive_text(value, config)
+	}
+	if type(value) == "array" {
+		result := []
+		i := 0
+		while i < len(value) {
+			result := push(result, redact_sensitive_value(value[i], config))
+			i := i + 1
+		}
+		return result
+	}
+	if type(value) == "dict" {
+		result := {}
+		field_keys := keys(value)
+		i := 0
+		while i < len(field_keys) {
+			key := field_keys[i]
+			if secret_key_name(key) {
+				result[key] := redact_secret_literal(dict_get_or(value, key, ""))
+			} else {
+				result[key] := redact_sensitive_value(dict_get_or(value, key, null), config)
+			}
+			i := i + 1
+		}
+		return result
+	}
+	return value
+}

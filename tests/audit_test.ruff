@@ -1,7 +1,7 @@
 # TotalRecall Tests — Audit Log Helpers
 
 from src.core.common import dict_get_or
-from src.core.audit import append_audit_event
+from src.core.audit import append_audit_event, audit_event_max_bytes
 
 TEST_AUDIT_PATH := "/tmp/totalrecall_audit_test.jsonl"
 
@@ -27,6 +27,26 @@ test "append_audit_event writes JSONL entries" {
 	assert_equal(dict_get_or(first, "run_id", ""), "run_123")
 	assert_equal(dict_get_or(second, "event_type", ""), "run_completed")
 	assert_equal(dict_get_or(second, "failed", -1), 0)
+
+	try { delete_file(TEST_AUDIT_PATH) } except err {}
+}
+
+test "append_audit_event compacts oversized entries" {
+	try { delete_file(TEST_AUDIT_PATH) } except err {}
+
+	large_body := ""
+	i := 0
+	while i < 9000 {
+		large_body := large_body + "x"
+		i := i + 1
+	}
+
+	assert_true(append_audit_event(TEST_AUDIT_PATH, "large_event", {"body": large_body}))
+	raw := trim(read_file(TEST_AUDIT_PATH))
+	payload := parse_json(raw)
+	assert_equal(dict_get_or(payload, "event_type", ""), "large_event")
+	assert_true(dict_get_or(payload, "truncated", false))
+	assert_true(len(raw) <= audit_event_max_bytes())
 
 	try { delete_file(TEST_AUDIT_PATH) } except err {}
 }

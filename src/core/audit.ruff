@@ -4,6 +4,27 @@
 
 from src.core.common import current_iso8601_utc, dict_get_or
 
+AUDIT_EVENT_MAX_BYTES := 8192
+
+func compact_if_oversized(payload) {
+	line := to_json(payload)
+	if len(line) <= AUDIT_EVENT_MAX_BYTES {
+		return payload
+	}
+
+	return {
+		"timestamp": dict_get_or(payload, "timestamp", current_iso8601_utc()),
+		"event_type": dict_get_or(payload, "event_type", "unknown"),
+		"truncated": true,
+		"original_bytes": len(line),
+		"message": "Audit event exceeded maximum serialized size and was truncated."
+	}
+}
+
+export func audit_event_max_bytes() {
+	return AUDIT_EVENT_MAX_BYTES
+}
+
 export func append_audit_event(audit_log_path, event_type, event_fields) {
 	path := trim(to_string(audit_log_path))
 	if path == "" {
@@ -25,6 +46,7 @@ export func append_audit_event(audit_log_path, event_type, event_fields) {
 		}
 	}
 
+	payload := compact_if_oversized(payload)
 	line := to_json(payload) + "\n"
 	try {
 		if path_exists(path) {

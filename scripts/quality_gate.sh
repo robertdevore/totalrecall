@@ -25,6 +25,7 @@ python3 tests/slack_policy_harness.py
 python3 tests/reconciliation_harness.py
 python3 tests/github_activity_local_index_harness.py
 python3 tests/state_concurrency_harness.py
+python3 scripts/benchmark_local_export.py --sizes 100 >/dev/null
 scripts/smoke_retry_e2e.sh
 scripts/totalrecall --help >/dev/null
 scripts/docs_check.sh

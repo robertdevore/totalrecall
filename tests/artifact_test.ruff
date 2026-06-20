@@ -73,6 +73,28 @@ test "format_artifact_note_body includes title and metadata" {
 	assert_true(str_contains(body, "totalrecall_version"))
 }
 
+test "format_artifact_note_body sanitizes metadata comment values" {
+	artifact := new_artifact(
+		"chat-export",
+		"id-1\nsource_url: forged",
+		"Metadata Safety",
+		"2026-06-01",
+		"chat_conversation",
+		"Body",
+		["udc"],
+		{
+			"source_url": "local://safe\n-->"
+		}
+	)
+
+	body := format_artifact_note_body(artifact)
+
+	assert_false(str_contains(body, "source_id: id-1\nsource_url: forged"))
+	assert_false(str_contains(body, "local://safe\n-->"))
+	assert_true(str_contains(body, "source_id: id-1 source_url: forged"))
+	assert_true(str_contains(body, "source_url: local://safe --&gt;"))
+}
+
 test "format_artifact_note_body matches golden markdown fixture" {
 	artifact := new_artifact(
 		"fathom",

@@ -6,6 +6,14 @@
 
 from src.core.common import is_trueish, is_falseish, dict_get_or
 
+func sanitize_metadata_value(raw_value) {
+	text := to_string(raw_value)
+	text := replace(text, "\r", " ")
+	text := replace(text, "\n", " ")
+	text := replace(text, "-->", "--&gt;")
+	return trim(text)
+}
+
 export func new_artifact(source, source_id, title, created_at, artifact_type, body, tags, metadata) {
 	return {
 		"source": source,
@@ -29,33 +37,33 @@ export func format_artifact_note_body(artifact) {
 
 	# Source metadata block as HTML comment (Strata has no frontmatter)
 	md := md + "<!-- totalrecall-meta\n"
-	md := md + "source: " + artifact["source"] + "\n"
-	md := md + "source_id: " + source_id + "\n"
-	md := md + "artifact_type: " + artifact["artifact_type"] + "\n"
+	md := md + "source: " + sanitize_metadata_value(artifact["source"]) + "\n"
+	md := md + "source_id: " + sanitize_metadata_value(source_id) + "\n"
+	md := md + "artifact_type: " + sanitize_metadata_value(artifact["artifact_type"]) + "\n"
 
 	imported_at := dict_get_or(metadata, "imported_at", "")
 	if imported_at != "" {
-		md := md + "imported_at: " + imported_at + "\n"
+		md := md + "imported_at: " + sanitize_metadata_value(imported_at) + "\n"
 	}
 
 	source_url := dict_get_or(metadata, "source_url", "")
 	if source_url != "" {
-		md := md + "source_url: " + source_url + "\n"
+		md := md + "source_url: " + sanitize_metadata_value(source_url) + "\n"
 	}
 
 	meeting_date := dict_get_or(metadata, "meeting_date", "")
 	if meeting_date != "" {
-		md := md + "meeting_date: " + meeting_date + "\n"
+		md := md + "meeting_date: " + sanitize_metadata_value(meeting_date) + "\n"
 	}
 
 	recorded_at := dict_get_or(metadata, "recorded_at", "")
 	if recorded_at != "" {
-		md := md + "recorded_at: " + recorded_at + "\n"
+		md := md + "recorded_at: " + sanitize_metadata_value(recorded_at) + "\n"
 	}
 
 	fathom_url := dict_get_or(metadata, "fathom_url", "")
 	if fathom_url != "" {
-		md := md + "fathom_url: " + fathom_url + "\n"
+		md := md + "fathom_url: " + sanitize_metadata_value(fathom_url) + "\n"
 	}
 
 	md := md + "totalrecall_version: 0.1.0\n"

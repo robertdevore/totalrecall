@@ -233,7 +233,7 @@ TOTALRECALL_RETRY_BACKOFF_MS=20
 EOF
 
 set +e
-"$RUFF_BIN" run "$TOTALRECALL_DIR/main.ruff" -- fathom pull --config "$CONFIG_PATH" --limit 1 --verbose >"$RUN_OUTPUT" 2>&1
+"$RUFF_BIN" run "$TOTALRECALL_DIR/src/main.ruff" -- fathom pull --config "$CONFIG_PATH" --limit 1 --verbose >"$RUN_OUTPUT" 2>&1
 RUN_EXIT="$?"
 set -e
 

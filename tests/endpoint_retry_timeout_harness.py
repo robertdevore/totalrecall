@@ -116,7 +116,7 @@ def run_totalrecall(ruff_bin: str, config_path: Path, dry_run: bool) -> subproce
 	cmd = [
 		ruff_bin,
 		"run",
-		str(REPO_ROOT / "main.ruff"),
+		str(REPO_ROOT / "src/main.ruff"),
 		"--",
 		"fathom",
 		"pull",

@@ -127,7 +127,7 @@ def build_cmd(ruff_bin: str, config_path: Path, since: str) -> list[str]:
 	return [
 		ruff_bin,
 		"run",
-		str(REPO_ROOT / "main.ruff"),
+		str(REPO_ROOT / "src/main.ruff"),
 		"--",
 		"fathom",
 		"pull",

@@ -10,6 +10,10 @@ if [[ ! -x "$RUFF_BIN" ]]; then
 fi
 export RUFF_BIN
 
+[[ ! -f main.ruff ]] || { echo "Root main.ruff is deprecated; use src/main.ruff"; exit 1; }
+[[ -f src/main.ruff ]] || { echo "Missing src/main.ruff CLI entry point"; exit 1; }
+rg -q 'src/main\.ruff' scripts/totalrecall
+
 "$RUFF_BIN" test
 scripts/check_python_harness_coverage.sh
 python3 tests/fathom_pagination_harness.py

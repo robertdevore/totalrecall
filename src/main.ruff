@@ -1,6 +1,6 @@
 # TotalRecall — CLI Entry Point
 #
-# Usage: ruff run main.ruff -- fathom pull [options]
+# Usage: ruff run src/main.ruff -- fathom pull [options]
 #
 # See README.md for full documentation.
 
@@ -26,6 +26,7 @@ EXIT_CONFIG := 2
 EXIT_NETWORK := 3
 EXIT_PARSE := 4
 EXIT_WRITE := 5
+TOTALRECALL_VERSION := "0.1.0"
 
 func shell_quote(raw_value) {
 	text := to_string(raw_value)
@@ -161,6 +162,9 @@ func parse_cli_args(argv) {
 				args["max_failures"] := argv[i + 1]
 				i := i + 1
 			}
+		} else if arg == "--version" || arg == "-V" {
+			args["subcommand"] := "version"
+			return args
 		} else if arg == "--help" || arg == "-h" {
 			print_usage()
 			args["subcommand"] := "help"
@@ -255,6 +259,7 @@ func print_usage() {
 	println("  --report-json PATH     Write machine-readable run report JSON to PATH")
 	println("  --output FORMAT        Final command output: text (default) or json")
 	println("  --config PATH          Path to config file (default: .totalrecall.local)")
+	println("  --version, -V          Show TotalRecall version")
 	println("  --help, -h             Show this help message")
 	println("")
 	println("Examples:")
@@ -266,6 +271,10 @@ func print_usage() {
 	println("  totalrecall doctor --output json")
 	println("  totalrecall state inspect --limit 10")
 	println("  totalrecall state prune --before 2026-01-01 --dry-run")
+}
+
+func print_version() {
+	println("TotalRecall " + TOTALRECALL_VERSION)
 }
 
 func is_positive_integer_string(value) {
@@ -1583,7 +1592,7 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 	policy := build_import_policy(config)
 
 	if verbose {
-		println("TotalRecall v0.1.0")
+		println("TotalRecall v" + TOTALRECALL_VERSION)
 		println("Provider: " + provider_id)
 		println("Destination: " + destination_id)
 		if provider_id == "fathom" {
@@ -2145,6 +2154,10 @@ func run_provider_sync_command(command_name, provider_id, config, cli_args) {
 func main() {
 	cli_args := parse_cli_args(args())
 	if dict_get_or(cli_args, "subcommand", "") == "help" {
+		return
+	}
+	if dict_get_or(cli_args, "subcommand", "") == "version" {
+		print_version()
 		return
 	}
 

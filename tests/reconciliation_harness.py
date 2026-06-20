@@ -15,7 +15,7 @@ DEFAULT_RUFF_BIN = Path.home() / "2026" / "ruff" / "target" / "release" / "ruff"
 
 
 def run_totalrecall(ruff_bin: str, *args: str) -> subprocess.CompletedProcess[str]:
-	cmd = [ruff_bin, "run", str(REPO_ROOT / "main.ruff"), "--", *args]
+	cmd = [ruff_bin, "run", str(REPO_ROOT / "src/main.ruff"), "--", *args]
 	return subprocess.run(cmd, cwd=str(REPO_ROOT), capture_output=True, text=True)
 
 

@@ -85,6 +85,15 @@ def main() -> int:
 		print(f"[FAIL] Ruff runtime not found: {ruff_bin}")
 		return 1
 
+	version_result = subprocess.run(
+		[ruff_bin, "run", str(REPO_ROOT / "src/main.ruff"), "--", "--version"],
+		cwd=str(REPO_ROOT),
+		capture_output=True,
+		text=True,
+	)
+	if version_result.returncode != 0 or version_result.stdout.strip() != "TotalRecall 0.1.0":
+		raise AssertionError(f"--version failed.\nSTDOUT:\n{version_result.stdout}\nSTDERR:\n{version_result.stderr}")
+
 	with tempfile.TemporaryDirectory(prefix="totalrecall-cli-surface-") as tmp:
 		tmp_path = Path(tmp)
 		config_path = tmp_path / ".totalrecall.local"
@@ -98,7 +107,7 @@ def main() -> int:
 			cmd = [
 				ruff_bin,
 				"run",
-				str(REPO_ROOT / "main.ruff"),
+				str(REPO_ROOT / "src/main.ruff"),
 				"--",
 				"fathom",
 				"pull",

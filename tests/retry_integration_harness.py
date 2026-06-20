@@ -149,7 +149,7 @@ def run_totalrecall(config_path: Path, ruff_bin: str) -> subprocess.CompletedPro
 	cmd = [
 		ruff_bin,
 		"run",
-		str(REPO_ROOT / "main.ruff"),
+		str(REPO_ROOT / "src/main.ruff"),
 		"--",
 		"fathom",
 		"pull",
@@ -212,7 +212,7 @@ def case_transport_retry(ruff_bin: str) -> None:
 		cmd = [
 			ruff_bin,
 			"run",
-			str(REPO_ROOT / "main.ruff"),
+			str(REPO_ROOT / "src/main.ruff"),
 			"--",
 			"fathom",
 			"pull",

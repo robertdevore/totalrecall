@@ -2,7 +2,7 @@
 
 This guide is the operator-facing companion to the README. It focuses on the runtime controls, safety features, and commands most useful for repeatable local automation.
 
-`./scripts/totalrecall --help` prints usage text, and `./scripts/totalrecall --version` falls back to the help text and exits `1`.
+`./scripts/totalrecall --help` prints usage text, and `./scripts/totalrecall --version` prints the installed TotalRecall version and exits `0`.
 
 ## Core Commands
 

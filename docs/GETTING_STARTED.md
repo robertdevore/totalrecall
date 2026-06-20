@@ -99,7 +99,7 @@ TOTALRECALL_LOCAL_INDEX_DIR=/path/to/output-index
 ## Command Notes
 
 - `./scripts/totalrecall --help` prints usage text.
-- `./scripts/totalrecall --version` falls back to the same help text and exits `1`.
+- `./scripts/totalrecall --version` prints the installed TotalRecall version and exits `0`.
 
 ## Troubleshooting
 

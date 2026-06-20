@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Deterministic checks for main.ruff exit-code classes."""
+"""Deterministic checks for src/main.ruff exit-code classes."""
 
 from __future__ import annotations
 
@@ -94,7 +94,7 @@ def run_totalrecall(ruff_bin: str, config_path: Path, extra_args: list[str] | No
 	cmd = [
 		ruff_bin,
 		"run",
-		str(REPO_ROOT / "main.ruff"),
+		str(REPO_ROOT / "src/main.ruff"),
 		"--",
 		"fathom",
 		"pull",

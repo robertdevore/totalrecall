@@ -105,7 +105,7 @@ def run_totalrecall(config_path: Path, ruff_bin: str) -> subprocess.CompletedPro
 	cmd = [
 		ruff_bin,
 		"run",
-		str(REPO_ROOT / "main.ruff"),
+		str(REPO_ROOT / "src/main.ruff"),
 		"--",
 		"fathom",
 		"pull",

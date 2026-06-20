@@ -156,7 +156,7 @@ totalrecall state prune
 
 Run `./scripts/totalrecall --help` for the full command and flag surface.
 
-`./scripts/totalrecall --version` falls back to the help text and exits `1`.
+`./scripts/totalrecall --version` prints the installed TotalRecall version and exits `0`.
 
 ## Configuration At A Glance
 
@@ -242,6 +242,7 @@ TotalRecall includes the controls you would expect from a bounded local automati
 - structured logs and JSON run reports
 - strict exit codes by failure class
 - keychain-backed secrets, encrypted state, and audit logging
+- sanitized metadata comments in generated notes
 - destination health checks and actionable diagnostics
 
 ## Documentation Map
@@ -258,6 +259,7 @@ TotalRecall includes the controls you would expect from a bounded local automati
 - [Release Checklist](docs/RELEASE_CHECKLIST.md)
 - [Test Strategy](docs/TEST_STRATEGY.md)
 - [Performance SLOs](docs/PERFORMANCE_SLOS.md)
+- [Next Session Enterprise Backlog](docs/NEXT_SESSION_ENTERPRISE_BACKLOG.md)
 - [Compatibility Matrix](docs/COMPATIBILITY_MATRIX.md)
 - [Backward Compatibility Policy](docs/BACKWARD_COMPATIBILITY.md)
 - [ADR-0001: Local-first ingestion](docs/adr/ADR-0001-local-first-ingestion.md)

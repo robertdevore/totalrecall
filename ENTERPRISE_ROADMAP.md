@@ -100,14 +100,14 @@ Legend:
 ## P2: Product Functionality Expansion (Expected From This Tool)
 
 - [x] [P2] Implement provider plugin interface and registration model.
-	- Delivered registry-backed provider selection with `src/core/provider_registry.ruff` and shared pipeline dispatch in `main.ruff`.
+	- Delivered registry-backed provider selection with `src/core/provider_registry.ruff` and shared pipeline dispatch in `src/main.ruff`.
 - [x] [P2] Add first additional providers after Fathom:
 	- Slack threads
 	- GitHub activity
 	- Chat export imports
 	- Delivered `chat-export`, `slack`, and `github-activity` provider flows with deterministic coverage in `tests/chat_export_markdown_harness.py`, `tests/slack_policy_harness.py`, and `tests/github_activity_local_index_harness.py`.
 - [x] [P2] Add destination plugin interface and registration model.
-	- Delivered registry-backed destination selection with `src/core/destination_registry.ruff` plus shared write/preflight dispatch in `main.ruff`.
+	- Delivered registry-backed destination selection with `src/core/destination_registry.ruff` plus shared write/preflight dispatch in `src/main.ruff`.
 - [x] [P2] Add local markdown-folder destination (filesystem export).
 	- Delivered `markdown-folder` destination with update-in-place behavior and end-to-end coverage in `tests/filesystem_destinations_test.ruff` and `tests/chat_export_markdown_harness.py`.
 - [x] [P2] Add local database/index destination optimized for search/analytics.

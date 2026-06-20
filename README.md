@@ -2,7 +2,7 @@
 
 > Local-first recall and ingestion showcase for turning meetings, transcripts, chat logs, Slack threads, and GitHub activity into durable local knowledge.
 
-TotalRecall pulls artifacts from work systems, normalizes them into a stable internal model, and writes them into local destinations such as [Strata](https://github.com/strata), a markdown folder, a static HTML bundle, or a local JSON index.
+TotalRecall pulls artifacts from work systems, normalizes them into a stable internal model, and writes them into local destinations such as [Strata](https://github.com/robertdevore/strata), a markdown folder, a static HTML bundle, or a local JSON index.
 
 It is built for teams that want a reliable, automatable ingestion pipeline without handing their working context to a hosted service unless they explicitly opt into a live provider path.
 

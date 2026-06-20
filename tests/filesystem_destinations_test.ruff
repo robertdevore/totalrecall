@@ -45,6 +45,22 @@ test "markdown destination writes and updates artifacts" {
 	cleanup_test_dirs()
 }
 
+test "markdown destination rejects path traversal note IDs" {
+	cleanup_test_dirs()
+	artifact := sample_artifact()
+	diag := diagnose_markdown_folder(TEST_MARKDOWN_DIR)
+	assert_true(dict_get_or(diag, "ok", false))
+
+	updated := update_markdown_file(TEST_MARKDOWN_DIR, "../totalrecall_escape.md", artifact)
+	assert_false(dict_get_or(updated, "ok", true))
+	assert_false(path_exists("/tmp/totalrecall_escape.md"))
+
+	updated_slash := update_markdown_file(TEST_MARKDOWN_DIR, "nested/escape.md", artifact)
+	assert_false(dict_get_or(updated_slash, "ok", true))
+
+	cleanup_test_dirs()
+}
+
 test "local index destination writes JSON documents" {
 	cleanup_test_dirs()
 	artifact := sample_artifact()
@@ -64,6 +80,22 @@ test "local index destination writes JSON documents" {
 	assert_true(dict_get_or(updated, "ok", false))
 	updated_payload := parse_json(read_file(TEST_INDEX_DIR + "/" + note_id))
 	assert_true(str_contains(dict_get_or(updated_payload, "body", ""), "Indexed update"))
+
+	cleanup_test_dirs()
+}
+
+test "local index destination rejects path traversal note IDs" {
+	cleanup_test_dirs()
+	artifact := sample_artifact()
+	diag := diagnose_local_index(TEST_INDEX_DIR)
+	assert_true(dict_get_or(diag, "ok", false))
+
+	updated := update_index_document(TEST_INDEX_DIR, "../totalrecall_escape.json", artifact)
+	assert_false(dict_get_or(updated, "ok", true))
+	assert_false(path_exists("/tmp/totalrecall_escape.json"))
+
+	updated_backslash := update_index_document(TEST_INDEX_DIR, "nested\\escape.json", artifact)
+	assert_false(dict_get_or(updated_backslash, "ok", true))
 
 	cleanup_test_dirs()
 }

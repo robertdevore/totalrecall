@@ -47,6 +47,9 @@ export func create_index_document(output_dir, artifact) {
 		return {"ok": false, "note_id": "", "error": "Failed to create local index directory"}
 	}
 	note_id := index_note_filename(artifact)
+	if is_falseish(safe_relative_note_id(note_id)) {
+		return {"ok": false, "note_id": "", "error": "Generated local index note ID was not safe"}
+	}
 	full_path := join_note_path(target, note_id)
 	try {
 		write_file(full_path, to_json(artifact_to_index_document(artifact)), true)

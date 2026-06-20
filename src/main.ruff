@@ -256,7 +256,7 @@ func print_usage() {
 	println("  --include-action-items Include action items in the note body")
 	println("  --tag TAG              Add an extra tag (repeatable; udc and transcripts are always added)")
 	println("  --provider ID          Override provider selection for diagnostics")
-	println("  --destination ID       Destination backend: strata, markdown-folder, local-index")
+	println("  --destination ID       Destination backend: strata, markdown-folder, local-index, html-export")
 	println("  --log-format FORMAT    Log format: text (default) or json")
 	println("  --report-json PATH     Write machine-readable run report JSON to PATH")
 	println("  --output FORMAT        Final command output: text (default) or json")

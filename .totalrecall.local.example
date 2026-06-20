@@ -30,6 +30,7 @@ STRATA_API_BASE_URL=http://127.0.0.1:3939
 
 # Optional: filesystem destinations
 # TOTALRECALL_MARKDOWN_OUTPUT_DIR=/path/to/exported-notes
+# TOTALRECALL_HTML_OUTPUT_DIR=/path/to/exported-html
 # TOTALRECALL_LOCAL_INDEX_DIR=/path/to/exported-index
 
 # Optional: resolve secrets from macOS Keychain

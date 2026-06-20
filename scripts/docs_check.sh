@@ -13,6 +13,8 @@ required_files=(
   docs/BACKWARD_COMPATIBILITY.md
   docs/PERFORMANCE_SLOS.md
   docs/TEST_STRATEGY.md
+  docs/CLI_REFERENCE.md
+  docs/PROVIDER_SDK.md
   docs/NEXT_SESSION_ENTERPRISE_BACKLOG.md
   SECURITY.md
   CONTRIBUTING.md
@@ -26,7 +28,10 @@ rg -q 'config validate' README.md
 rg -q 'doctor' README.md
 rg -q 'state inspect' README.md
 rg -q 'state prune' README.md
+rg -q 'CLI Reference' README.md
+rg -q 'Provider SDK' README.md
 rg -q 'TOTALRECALL_USE_KEYCHAIN' README.md
 rg -q 'TOTALRECALL_STATE_ENCRYPT' README.md
 rg -q 'TOTALRECALL_AUDIT_LOG_PATH' README.md
+python3 scripts/generate_cli_reference.py --check
 rg -q 'rate-limit aware pacing controls' ENTERPRISE_ROADMAP.md

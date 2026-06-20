@@ -2,7 +2,7 @@
 
 > Local-first recall and ingestion showcase for turning meetings, transcripts, chat logs, Slack threads, and GitHub activity into durable local knowledge.
 
-TotalRecall pulls artifacts from work systems, normalizes them into a stable internal model, and writes them into local destinations such as [Strata](https://github.com/strata), a markdown folder, or a local JSON index.
+TotalRecall pulls artifacts from work systems, normalizes them into a stable internal model, and writes them into local destinations such as [Strata](https://github.com/strata), a markdown folder, a static HTML bundle, or a local JSON index.
 
 It is built for teams that want a reliable, automatable ingestion pipeline without handing their working context to a hosted service unless they explicitly opt into a live provider path.
 
@@ -21,7 +21,7 @@ TotalRecall is designed around a few strong constraints:
 ## Highlights
 
 - Fathom, chat export, Slack, and GitHub activity providers
-- Strata, markdown-folder, and local-index destinations
+- Strata, markdown-folder, html-export, and local-index destinations
 - Live provider paths are optional and explicit; local export sources remain first-class.
 - `--dry-run`, `--plan`, `--output json`, and `--report-json`
 - encrypted sync state, audit logging, and keychain-backed secrets
@@ -49,6 +49,7 @@ TotalRecall is designed around a few strong constraints:
 
 - Strata
 - Local markdown folder
+- Static HTML export
 - Local JSON index
 
 ## Getting Started
@@ -105,6 +106,8 @@ TOTALRECALL_MARKDOWN_OUTPUT_DIR=/path/to/output-notes
 ./scripts/totalrecall chat-export import --dry-run
 ./scripts/totalrecall chat-export import
 ```
+
+For browsable local bundles, use `TOTALRECALL_DESTINATION=html-export` with `TOTALRECALL_HTML_OUTPUT_DIR=/path/to/html`.
 
 For a more detailed setup guide, see [`docs/GETTING_STARTED.md`](docs/GETTING_STARTED.md).
 
@@ -172,6 +175,7 @@ Run `./scripts/totalrecall --help` for the full command and flag surface.
 | `TOTALRECALL_SLACK_EXPORT_PATH` | Local Slack export source |
 | `TOTALRECALL_GITHUB_ACTIVITY_PATH` | Local GitHub activity export source |
 | `TOTALRECALL_MARKDOWN_OUTPUT_DIR` | Filesystem markdown destination |
+| `TOTALRECALL_HTML_OUTPUT_DIR` | Filesystem static HTML destination |
 | `TOTALRECALL_LOCAL_INDEX_DIR` | Filesystem JSON index destination |
 
 ### Security and compliance
@@ -206,7 +210,7 @@ TotalRecall uses a provider -> artifact -> destination pipeline:
 1. A provider fetches or reads source data.
 2. TotalRecall normalizes that data into a provider-agnostic artifact.
 3. Import policy rules can rename, tag, filter, deduplicate, or reconcile the artifact.
-4. A destination writes the artifact to Strata, markdown, or the local index.
+4. A destination writes the artifact to Strata, markdown, HTML, or the local index.
 5. Sync state records the import so future runs remain idempotent.
 
 That architecture makes it straightforward to add new providers and destinations without rewriting the core runtime.
@@ -215,7 +219,7 @@ That architecture makes it straightforward to add new providers and destinations
 flowchart LR
     A["Provider\nFathom / Slack / Chat Export / GitHub"] --> B["Normalized Artifact"]
     B --> C["Import Policy\nfilter / map / tag / dedup / reconcile"]
-    C --> D["Destination\nStrata / Markdown Folder / Local Index"]
+    C --> D["Destination\nStrata / Markdown / HTML / Local Index"]
     D --> E["Sync State\ncheckpoint / idempotency / resume"]
 ```
 
@@ -259,6 +263,8 @@ TotalRecall includes the controls you would expect from a bounded local automati
 - [Release Checklist](docs/RELEASE_CHECKLIST.md)
 - [Test Strategy](docs/TEST_STRATEGY.md)
 - [Performance SLOs](docs/PERFORMANCE_SLOS.md)
+- [CLI Reference](docs/CLI_REFERENCE.md)
+- [Provider SDK](docs/PROVIDER_SDK.md)
 - [Next Session Enterprise Backlog](docs/NEXT_SESSION_ENTERPRISE_BACKLOG.md)
 - [Compatibility Matrix](docs/COMPATIBILITY_MATRIX.md)
 - [Backward Compatibility Policy](docs/BACKWARD_COMPATIBILITY.md)

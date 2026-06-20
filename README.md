@@ -266,6 +266,7 @@ TotalRecall includes the controls you would expect from a bounded local automati
 - [CLI Reference](docs/CLI_REFERENCE.md)
 - [Provider SDK](docs/PROVIDER_SDK.md)
 - [Next Session Enterprise Backlog](docs/NEXT_SESSION_ENTERPRISE_BACKLOG.md)
+- [Next Production Hardening Backlog](docs/NEXT_SESSION_PRODUCTION_HARDENING_2026-06-20.md)
 - [Compatibility Matrix](docs/COMPATIBILITY_MATRIX.md)
 - [Backward Compatibility Policy](docs/BACKWARD_COMPATIBILITY.md)
 - [ADR-0001: Local-first ingestion](docs/adr/ADR-0001-local-first-ingestion.md)

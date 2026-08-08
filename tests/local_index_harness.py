@@ -128,7 +128,7 @@ def main() -> int:
 			raise AssertionError(f"Expected local-index provenance: {index_doc}")
 		if not str(provenance.get("run_id", "")).startswith("run_"):
 			raise AssertionError(f"Expected run_id provenance: {index_doc}")
-		if provenance.get("totalrecall_version") != "0.1.0":
+		if provenance.get("totalrecall_version") != "1.0.0":
 			raise AssertionError(f"Expected version provenance: {index_doc}")
 
 		print("[PASS] provider -> local-index scenario")

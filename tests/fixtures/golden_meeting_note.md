@@ -9,7 +9,7 @@ source_url: https://app.fathom.video/meeting/rec_golden
 meeting_date: 2026-06-01
 recorded_at: 2026-06-01T12:00:00Z
 fathom_url: https://app.fathom.video/meeting/rec_golden
-totalrecall_version: 0.1.0
+totalrecall_version: 1.0.0
 -->
 
 ## Transcript

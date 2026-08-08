@@ -291,6 +291,9 @@ The quality gate runs Kujo tests, Python harness coverage enforcement, determini
 
 TotalRecall currently implements the roadmap captured in [`TotalRecall Roadmap`](ENTERPRISE_ROADMAP.md), including the operability, QA, CLI, architecture, and governance work that support the verified local-first showcase surface.
 
+Version 1.0 declares that documented local-first provider, destination, state,
+reporting, and CLI surface stable.
+
 That does not mean "finished forever" or "production-certified". It means the current repo has:
 
 - a stable multi-provider and multi-destination architecture

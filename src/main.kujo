@@ -28,7 +28,7 @@ EXIT_CONFIG := 2
 EXIT_NETWORK := 3
 EXIT_PARSE := 4
 EXIT_WRITE := 5
-TOTALRECALL_VERSION := "0.1.0"
+TOTALRECALL_VERSION := "1.0.0"
 
 func shell_quote(raw_value) {
 	text := to_string(raw_value)

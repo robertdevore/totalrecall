@@ -91,7 +91,7 @@ def main() -> int:
 		capture_output=True,
 		text=True,
 	)
-	if version_result.returncode != 0 or version_result.stdout.strip() != "TotalRecall 0.1.0":
+	if version_result.returncode != 0 or version_result.stdout.strip() != "TotalRecall 1.0.0":
 		raise AssertionError(f"--version failed.\nSTDOUT:\n{version_result.stdout}\nSTDERR:\n{version_result.stderr}")
 
 	with tempfile.TemporaryDirectory(prefix="totalrecall-cli-surface-") as tmp:

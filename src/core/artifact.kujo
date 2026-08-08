@@ -66,7 +66,7 @@ export func format_artifact_note_body(artifact) {
 		md := md + "fathom_url: " + sanitize_metadata_value(fathom_url) + "\n"
 	}
 
-	md := md + "totalrecall_version: 0.1.0\n"
+	md := md + "totalrecall_version: 1.0.0\n"
 	md := md + "-->\n\n"
 
 	md := md + body

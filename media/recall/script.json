@@ -1,0 +1,58 @@
+{
+  "model_id": "eleven_v4",
+  "voice_id": "eXpIbVcVbLo8ZJQDlDnl",
+  "settings": {
+    "stability": 0.5
+  },
+  "bed_db": 0,
+  "duck_db": 7,
+  "attack_ms": 180,
+  "release_ms": 350,
+  "cues": [
+    {
+      "start": 0.08,
+      "end": 3.98,
+      "text": "Give your agent the decision buried in Slack."
+    },
+    {
+      "start": 4.08,
+      "end": 7.98,
+      "text": "When can we ship? What has to happen first?"
+    },
+    {
+      "start": 8.08,
+      "end": 11.98,
+      "text": "Start with three sample threads in Total Recall."
+    },
+    {
+      "start": 12.08,
+      "end": 15.98,
+      "text": "Import the export locally. Keep the platform project."
+    },
+    {
+      "start": 16.08,
+      "end": 19.98,
+      "text": "One duplicate skipped. One unrelated thread filtered out."
+    },
+    {
+      "start": 20.08,
+      "end": 23.98,
+      "text": "Your agent reads one local JSON record."
+    },
+    {
+      "start": 24.08,
+      "end": 27.98,
+      "text": "Maya said Thursday, after Q A signs off."
+    },
+    {
+      "start": 28.08,
+      "end": 31.98,
+      "text": "Run it again. Zero new imports."
+    },
+    {
+      "start": 32.08,
+      "end": 35.98,
+      "text": "Total Recall, built with Kujo."
+    }
+  ]
+}

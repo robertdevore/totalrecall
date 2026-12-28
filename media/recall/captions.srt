@@ -1,0 +1,40 @@
+1
+00:00:00,080 --> 00:00:02,906
+Give your agent the
+decision buried in Slack.
+
+2
+00:00:04,080 --> 00:00:06,867
+When can we ship?
+What has to happen first?
+
+3
+00:00:08,080 --> 00:00:11,026
+Start with three sample
+threads in Total Recall.
+
+4
+00:00:12,080 --> 00:00:15,854
+Import the export locally.
+Keep the platform project.
+
+5
+00:00:16,080 --> 00:00:19,959
+One duplicate skipped.
+One unrelated thread filtered out.
+
+6
+00:00:20,080 --> 00:00:22,916
+Your agent reads one local JSON record.
+
+7
+00:00:24,080 --> 00:00:27,310
+Maya said Thursday, after Q A signs off.
+
+8
+00:00:28,080 --> 00:00:30,898
+Run it again. Zero new imports.
+
+9
+00:00:32,080 --> 00:00:34,559
+Total Recall, built with Kujo.

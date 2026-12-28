@@ -1,0 +1,83 @@
+{
+  "threads": [
+    {
+      "id": "thread_a",
+      "title": "Release window",
+      "channel": "platform",
+      "created_at": "2026-06-01T10:00:00Z",
+      "participants": [
+        "Maya"
+      ],
+      "messages": [
+        {
+          "user": "Maya",
+          "text": "Ship Thursday after QA signs off."
+        }
+      ]
+    },
+    {
+      "id": "thread_b",
+      "title": "Release window",
+      "channel": "platform",
+      "created_at": "2026-06-01T11:00:00Z",
+      "participants": [
+        "Maya"
+      ],
+      "messages": [
+        {
+          "user": "Maya",
+          "text": "Ship Thursday after QA signs off."
+        }
+      ]
+    },
+    {
+      "id": "thread_c",
+      "title": "Logo review",
+      "channel": "design",
+      "created_at": "2026-06-01T12:00:00Z",
+      "participants": [
+        "Maya"
+      ],
+      "messages": [
+        {
+          "user": "Maya",
+          "text": "Use the square mark."
+        }
+      ]
+    }
+  ],
+  "first": {
+    "failed": 0,
+    "fetched_artifacts": 3,
+    "imported": 1,
+    "missing_transcripts": 0,
+    "reconciled_state": 0,
+    "skipped_duplicates": 1,
+    "skipped_filtered": 1,
+    "updated_in_place": 0
+  },
+  "again": {
+    "failed": 0,
+    "fetched_artifacts": 3,
+    "imported": 0,
+    "missing_transcripts": 0,
+    "reconciled_state": 0,
+    "skipped_duplicates": 2,
+    "skipped_filtered": 1,
+    "updated_in_place": 0
+  },
+  "record": {
+    "title": "Release window",
+    "body": "## Thread\n\n**Maya**\nShip Thursday after QA signs off.\n\n",
+    "source": "slack",
+    "source_id": "thread_a",
+    "tags": [
+      "udc",
+      "transcripts",
+      "engineering",
+      "project:platform"
+    ]
+  },
+  "query": ".[] | select(.tags | index(\"project:platform\")) | .source_id, .body",
+  "answer": "thread_a\n## Thread\n\n**Maya**\nShip Thursday after QA signs off."
+}
